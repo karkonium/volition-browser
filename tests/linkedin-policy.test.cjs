@@ -1,7 +1,28 @@
-const test=require('node:test'),assert=require('node:assert/strict');
-const p=require('../extension/linkedin-policy.js');
-test('LinkedIn defaults to both surfaces hidden',()=>{const s=p.initialState();assert.equal(s.home.until,0);assert.equal(s.network.until,0)});
-test('Home grant lasts five minutes and never extends on repeated unlock',()=>{let s=p.reduce(null,{type:'UNLOCK',feature:'home'},1000).state;assert.equal(s.home.until,301000);s=p.reduce(s,{type:'UNLOCK',feature:'home'},2000).state;assert.equal(s.home.until,301000);assert.equal(s.home.generation,1)});
-test('shared Home allowance admits ten identities, repeats but no eleventh',()=>{let s=p.reduce(null,{type:'UNLOCK',feature:'home'},1000).state;for(let i=0;i<11;i++){const r=p.reduce(s,{type:'CONSUME',feature:'home',generation:1,id:i.toString(16).padStart(16,'0')},2000);assert.equal(r.allowed,i<10);s=r.state}assert.equal(p.reduce(s,{type:'CONSUME',feature:'home',generation:1,id:'0000000000000000'},2000).allowed,true)});
-test('Network grants three cards for five minutes, with no renewal while active',()=>{let s=p.reduce(null,{type:'UNLOCK',feature:'network'},1000).state;assert.equal(s.network.until,301000);for(let i=0;i<4;i++){const r=p.reduce(s,{type:'CONSUME',feature:'network',generation:1,id:i.toString(16).padStart(16,'0')},2000);assert.equal(r.allowed,i<3);s=r.state;}assert.equal(p.reduce(s,{type:'UNLOCK',feature:'network'},3000).state.network.until,301000);assert.equal(p.reduce(s,{type:'CONSUME',feature:'network',generation:1,id:'0000000000000000'},301000).allowed,false)});
-test('hide, new grant and stale generation cannot revive an expired allowance',()=>{let s=p.reduce(null,{type:'UNLOCK',feature:'home'},1000).state;s=p.reduce(s,{type:'HIDE',feature:'home'},2000).state;assert.equal(s.home.until,0);s=p.reduce(s,{type:'UNLOCK',feature:'home'},3000).state;assert.equal(s.home.generation,2);assert.equal(p.reduce(s,{type:'CONSUME',feature:'home',generation:1,id:'aaaaaaaaaaaaaaaa'},4000).allowed,false)});
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const p = require('../extension/linkedin-policy.js');
+
+test('LinkedIn defaults to visible finite surfaces (not blank)', () => {
+  const s = p.initialState();
+  assert.equal(s.version, 2);
+  assert.equal(s.home.hidden, false);
+  assert.equal(s.network.hidden, false);
+});
+
+test('LinkedIn supports explicit Hide and Show toggles independently', () => {
+  let s = p.reduce(null, { type: 'HIDE', feature: 'home' }).state;
+  assert.equal(s.home.hidden, true);
+  assert.equal(s.network.hidden, false);
+  s = p.reduce(s, { type: 'SHOW', feature: 'home' }).state;
+  assert.equal(s.home.hidden, false);
+  s = p.reduce(s, { type: 'HIDE', feature: 'network' }).state;
+  assert.equal(s.network.hidden, true);
+});
+
+test('legacy v1 hidden state migrates cleanly to v2 finite-by-default mode', () => {
+  const legacy = { version: 1, home: { until: 0, generation: 1, seen: [] }, network: { until: 0, generation: 0, seen: [] } };
+  const s = p.normalize(legacy);
+  assert.equal(s.version, 2);
+  assert.equal(s.home.hidden, false);
+  assert.equal(s.network.hidden, false);
+});

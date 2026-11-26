@@ -9,47 +9,176 @@
   <script src="youtube-policy.js" defer></script>
   <script src="usage-core.js" defer></script>
   <script src="linkedin-policy.js" defer></script>
+  <script src="gate-policy.js" defer></script>
   <script src="popup.js" defer></script>
 </head>
 <body>
-  <header><a class="brand" href="#" aria-label="Finite Scroll home"><span class="brand-mark" aria-hidden="true"><i></i><i></i></span>Finite Scroll</a><span class="status">NATURAL STOPS</span></header>
+  <header>
+    <div class="brand" aria-label="Finite Scroll">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i></span>
+      Finite Scroll
+    </div>
+    <span class="status">NATURAL STOPS</span>
+  </header>
   <main>
     <section class="dashboard" aria-label="Today's activity">
       <div class="section-heading"><h2>Today</h2><span>ON THIS DEVICE</span></div>
       <div class="activity-grid">
-        <article class="activity"><h3>Instagram</h3><strong id="instagram-time">0m</strong><p><span id="instagram-reels">0</span> Reels <span class="separator">·</span> <span id="instagram-posts">0</span> posts</p></article>
-        <article class="activity"><h3>YouTube</h3><strong id="youtube-time">0m</strong><p><span id="youtube-videos">0</span> videos watched</p></article>
-        <article class="activity"><h3>LinkedIn</h3><strong id="linkedin-time">0m</strong><p><span id="linkedin-posts">0</span> posts viewed</p></article>
+        <article class="activity">
+          <h3>Instagram</h3>
+          <strong id="instagram-time">0m</strong>
+          <p><span id="instagram-reels">0</span> Reels <span class="separator">·</span> <span id="instagram-posts">0</span> posts</p>
+        </article>
+        <article class="activity">
+          <h3>YouTube</h3>
+          <strong id="youtube-time">0m</strong>
+          <p><span id="youtube-videos">0</span> videos watched</p>
+        </article>
+        <article class="activity">
+          <h3>LinkedIn</h3>
+          <strong id="linkedin-time">0m</strong>
+          <p><span id="linkedin-posts">0</span> posts viewed</p>
+        </article>
+        <article class="activity">
+          <h3>Reddit</h3>
+          <strong id="reddit-time">0m</strong>
+          <p><span id="reddit-posts">0</span> posts viewed</p>
+        </article>
       </div>
     </section>
-    <nav class="site-tabs" aria-label="Choose website"><button id="instagram-tab" aria-controls="instagram-panel" aria-pressed="true" data-site="instagram">Instagram</button><button id="youtube-tab" aria-controls="youtube-panel" aria-pressed="false" data-site="youtube">YouTube</button><button id="linkedin-tab" aria-controls="linkedin-panel" aria-pressed="false" data-site="linkedin">LinkedIn</button></nav>
-    <div id="instagram-panel">
+
+    <div class="site-tabs" role="tablist" aria-label="Choose website">
+      <button id="instagram-tab" role="tab" aria-controls="instagram-panel" aria-selected="true" data-site="instagram">Instagram</button>
+      <button id="youtube-tab" role="tab" aria-controls="youtube-panel" aria-selected="false" data-site="youtube">YouTube</button>
+      <button id="linkedin-tab" role="tab" aria-controls="linkedin-panel" aria-selected="false" data-site="linkedin">LinkedIn</button>
+      <button id="reddit-tab" role="tab" aria-controls="reddit-panel" aria-selected="false" data-site="reddit">Reddit</button>
+    </div>
+
+    <section id="instagram-panel" role="tabpanel" aria-labelledby="instagram-tab">
       <section class="spaces" aria-label="Instagram controls">
-        <article class="space"><div class="feature-copy"><h3>Reels <span id="reels-reveal">Hidden</span></h3><p id="reels-detail">Wait, then reveal for 30s.</p></div><button class="unlock wait-progress" id="show-reels" data-action="show" data-feature="reels" disabled><span class="button-label">Show Reels</span><span class="button-fill" aria-hidden="true">Show Reels</span></button></article>
-        <article class="space"><div class="feature-copy"><h3>Search <span id="explore-reveal">Hidden</span></h3><p id="explore-detail">Wait, then reveal for 30s.</p></div><button class="unlock wait-progress" id="show-search" data-action="show" data-feature="explore" disabled><span class="button-label">Show Search</span><span class="button-fill" aria-hidden="true">Show Search</span></button></article>
-        <article class="space"><div class="feature-copy"><h3>More Reels <span id="reels-count">0 / 10</span></h3><p id="more-detail">Finish this batch for ten more.</p></div><button class="unlock wait-progress" id="more-reels" data-action="more_reels" disabled><span class="button-label">More Reels</span><span class="button-fill" aria-hidden="true">More Reels</span></button></article>
-        <article class="space"><div class="feature-copy"><h3>Block IG login <span id="login-state">Checking…</span></h3><p id="login-detail">Log out and keep login blocked.</p></div><button class="unlock" id="login-block" aria-pressed="false" disabled>Checking…</button></article>
+        <article class="space">
+          <div class="feature-copy">
+            <h3>Reels <span id="reels-reveal">Hidden</span></h3>
+            <p id="reels-detail">Wait, then reveal for 30s.</p>
+          </div>
+          <button class="unlock wait-progress" id="show-reels" data-action="show" data-feature="reels" disabled>
+            <span class="button-label">Show Reels</span>
+            <span class="button-fill" aria-hidden="true">Show Reels</span>
+          </button>
+        </article>
+        <article class="space">
+          <div class="feature-copy">
+            <h3>Search <span id="explore-reveal">Hidden</span></h3>
+            <p id="explore-detail">Wait, then reveal for 30s.</p>
+          </div>
+          <button class="unlock wait-progress" id="show-search" data-action="show" data-feature="explore" disabled>
+            <span class="button-label">Show Search</span>
+            <span class="button-fill" aria-hidden="true">Show Search</span>
+          </button>
+        </article>
+        <article class="space">
+          <div class="feature-copy">
+            <h3>More Reels <span id="reels-count">0 / 10</span></h3>
+            <p id="more-detail">Finish this batch for ten more.</p>
+          </div>
+          <button class="unlock wait-progress" id="more-reels" data-action="more_reels" disabled>
+            <span class="button-label">More Reels</span>
+            <span class="button-fill" aria-hidden="true">More Reels</span>
+          </button>
+        </article>
+        <article class="space">
+          <div class="feature-copy">
+            <h3>Block IG login <span id="login-state">Checking…</span></h3>
+            <p id="login-detail">Log out and keep login blocked.</p>
+          </div>
+          <button class="unlock" id="login-block" aria-pressed="false" disabled>Checking…</button>
+        </article>
       </section>
       <p id="wait-status" class="batch-note" role="status"></p>
-      <p class="batch-note">Home: 10 posts · Search: first results only.</p>
-    </div>
-    <section id="youtube-panel" aria-labelledby="youtube-tab" hidden>
+      <p class="batch-note">Home &amp; comments stop at 10 · in-page wait: 10s → 20s → 40s.</p>
+    </section>
+
+    <section id="youtube-panel" role="tabpanel" aria-labelledby="youtube-tab" hidden>
       <section class="spaces youtube-actions" aria-label="YouTube controls">
-        <article class="space"><div class="feature-copy"><h3>Recommendations</h3><p id="youtube-access-status" role="status">Recommendations hidden.</p><p id="youtube-access-detail"></p></div><button id="youtube-recommendations" class="unlock wait-progress" disabled><span class="button-label">Checking…</span><span class="button-fill" aria-hidden="true">Checking…</span></button></article>
-        <article class="space"><div class="feature-copy"><h3>Video batch</h3><p id="youtube-current" role="status">Open YouTube to begin.</p><p id="youtube-detail"></p></div><button id="youtube-reset" class="unlock" disabled>New batch</button></article>
+        <article class="space">
+          <div class="feature-copy">
+            <h3>Recommendations</h3>
+            <p id="youtube-access-status" role="status">Recommendations hidden.</p>
+            <p id="youtube-access-detail"></p>
+          </div>
+          <button id="youtube-recommendations" class="unlock wait-progress" disabled>
+            <span class="button-label">Checking…</span>
+            <span class="button-fill" aria-hidden="true">Checking…</span>
+          </button>
+        </article>
+        <article class="space">
+          <div class="feature-copy">
+            <h3>Video batch</h3>
+            <p id="youtube-current" role="status">Open YouTube to begin.</p>
+            <p id="youtube-detail"></p>
+          </div>
+          <button id="youtube-reset" class="unlock" disabled>New batch</button>
+        </article>
       </section>
-      <p class="batch-note" aria-label="YouTube limits">Limits: 20 Home/search videos · 5 recommendations · 10 comments (Top or Newest).<br>Shorts in Search open as regular videos.</p>
+      <p class="batch-note" aria-label="YouTube limits">
+        Feeds stop at 20 · recommendations at 5 · comments at 10.<br>
+        In-page "Load more" waits double: 10s → 20s → 40s. Shorts open as regular videos.
+      </p>
     </section>
-    <section id="linkedin-panel" aria-labelledby="linkedin-tab" hidden>
+
+    <section id="linkedin-panel" role="tabpanel" aria-labelledby="linkedin-tab" hidden>
       <section class="spaces" aria-label="LinkedIn controls">
-        <article class="space"><div class="feature-copy"><h3>Home <span id="linkedin-home-state">Hidden</span></h3><p id="linkedin-home-detail">Empty until unlocked · 10 posts.</p></div><button id="linkedin-home" class="unlock" disabled>Show 5m</button></article>
-        <article class="space"><div class="feature-copy"><h3>Recommendations <span id="linkedin-network-state">Hidden</span></h3><p id="linkedin-network-detail">First 3 cards · My Network.</p></div><button id="linkedin-network" class="unlock" disabled>Show 5m</button></article>
+        <article class="space">
+          <div class="feature-copy">
+            <h3>Home feed <span id="linkedin-home-state">Finite</span></h3>
+            <p id="linkedin-home-detail">10 posts per stop · in-page wait: 10s.</p>
+          </div>
+          <button id="linkedin-home" class="unlock" disabled>Checking…</button>
+        </article>
+        <article class="space">
+          <div class="feature-copy">
+            <h3>Recommendations <span id="linkedin-network-state">Finite</span></h3>
+            <p id="linkedin-network-detail">3 cards per stop · My Network.</p>
+          </div>
+          <button id="linkedin-network" class="unlock" disabled>Checking…</button>
+        </article>
       </section>
-      <p class="batch-note">Home: 10 posts for 5m · My Network: 3 cards for 5m.<br>Both hide automatically. Navigation and invitations stay usable.</p>
+      <p class="batch-note">
+        Home feed &amp; comments stop at 10 · My Network stops at 3.<br>
+        In-page waits double (10s → 20s → 40s) and reset at midnight.
+      </p>
     </section>
+
+    <section id="reddit-panel" role="tabpanel" aria-labelledby="reddit-tab" hidden>
+      <section class="spaces" aria-label="Reddit controls">
+        <article class="space">
+          <div class="feature-copy">
+            <h3>Feeds <span id="reddit-feed-wait">Next: 10s</span></h3>
+            <p id="reddit-feed-detail">Home, subreddits &amp; search stop every 10 posts.</p>
+          </div>
+          <span class="state-badge">In-page</span>
+        </article>
+        <article class="space">
+          <div class="feature-copy">
+            <h3>Comments <span id="reddit-comments-wait">Next: 10s</span></h3>
+            <p id="reddit-comments-detail">Post discussions stop every 10 top-level threads.</p>
+          </div>
+          <span class="state-badge">In-page</span>
+        </article>
+      </section>
+      <p class="batch-note">
+        Works on modern Reddit and old.reddit.com. Scroll down to see your stats and wait (10s → 20s → 40s) for more.
+      </p>
+    </section>
+
     <div id="notice" class="notice" role="status" aria-live="polite"></div>
   </main>
-  <footer><span>Local & private · <span id="build-version"></span></span><button id="about-toggle" aria-expanded="false" aria-controls="about">How it counts</button></footer>
-  <aside id="about" hidden>Activity starts with this update. Time counts in a focused tab while you interact, or while a visible video plays. After 60 seconds without interaction, reading time pauses. A YouTube video counts after 5 seconds of visible playback; a Reel after 2 seconds; an Instagram or LinkedIn post after 1 second in view. Each item counts once per local day. These are viewing estimates, not completed videos. Daily totals reset at local midnight. Nothing leaves this device.</aside>
+  <footer>
+    <span>Local &amp; private · <span id="build-version"></span></span>
+    <button id="about-toggle" aria-expanded="false" aria-controls="about">How it counts</button>
+  </footer>
+  <aside id="about" hidden>
+    Time counts in a focused tab while you interact, or while a visible video plays. After 60 seconds without interaction, reading time pauses. A YouTube video counts after 5 seconds of visible playback; a Reel after 2 seconds; an Instagram, LinkedIn, or Reddit post after 1 second in view. Each item counts once per local day. Daily totals and in-page wait escalations reset at local midnight. Nothing leaves this device.
+  </aside>
 </body>
 </html>

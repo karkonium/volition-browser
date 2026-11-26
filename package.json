@@ -1,17 +1,19 @@
 {
   "name": "finite-scroll",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "private": true,
-  "description": "Natural stops for Instagram, YouTube, and LinkedIn",
+  "description": "Natural stops and progressive waits for Instagram, YouTube, LinkedIn, and Reddit",
   "scripts": {
-    "test": "node --test tests/core.test.cjs tests/youtube-policy.test.cjs tests/usage.test.cjs tests/login-guard.test.cjs tests/linkedin-policy.test.cjs",
+    "test": "node --test tests/core.test.cjs tests/youtube-policy.test.cjs tests/usage.test.cjs tests/login-guard.test.cjs tests/linkedin-policy.test.cjs tests/gate-policy.test.cjs",
     "test:browser": "node tests/browser.cjs",
     "test:youtube": "node tests/youtube.cjs",
-    "icons": "node tools/icons.cjs",
-    "package": "python3 tools/package.py",
     "test:usage": "node tests/usage-browser.cjs",
     "test:login": "node tests/login-browser.cjs",
-    "test:linkedin": "node tests/linkedin.cjs"
+    "test:linkedin": "node tests/linkedin.cjs",
+    "test:reddit": "node tests/reddit.cjs",
+    "test:all": "npm test && npm run test:browser && npm run test:youtube && npm run test:linkedin && npm run test:reddit && npm run test:usage && npm run test:login",
+    "icons": "node tools/icons.cjs",
+    "package": "node tools/package.cjs"
   },
   "devDependencies": {
     "playwright": "^1.58.0",

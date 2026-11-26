@@ -1,0 +1,5 @@
+/* Reddit: hide overflow feed posts, overflow top-level comments, and infinite-scroll loaders. */
+[data-finite-reddit-overflow],
+[data-finite-reddit-loader-hidden] {
+  display: none !important;
+}
