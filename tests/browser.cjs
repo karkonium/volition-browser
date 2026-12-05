@@ -1603,7 +1603,7 @@ function fixture(url) {
           });
           observer.observe(loader);
         });
-        await page.keyboard.press('Control+End');
+        await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
         await page.waitForFunction(() => window.profileLoaderIntersected === true);
         await panel.evaluate(list => list.prepend(window.profileGridRows[3].row));
         await page.waitForFunction(() => getComputedStyle(document.getElementById('virtual-grid-panel')).paddingTop === '2160px');
@@ -1785,7 +1785,8 @@ function fixture(url) {
           });
           observer.observe(loader);
         }, initialEnd);
-        await page.keyboard.press('Control+End');
+        // Exercise the native observer at the scroll boundary without relying on shortcut focus.
+        await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
         await page.locator(`[data-grid-tile="${initialEnd - 1}"]`).waitFor({ state: 'attached' });
         assert.equal(await panel.locator('[data-grid-tile]:visible').count(), 12);
         assert.equal(await page.evaluate(() => document.scrollingElement.scrollHeight), scrollHeight,
