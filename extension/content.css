@@ -1,35 +1,183 @@
-/* These rules start before Instagram renders. Access is fail-closed until local state arrives. */
-html:not([data-still-reels="open"]) a[href="/reels/"],
-html:not([data-still-reels="open"]) a[href="/reels"],
-html:not([data-still-explore="open"]) a[href^="/explore"],
-html:not([data-still-explore="open"]) a[href^="/search"],
-html:not([data-still-explore="open"]) a:has(svg[aria-label="Search"]),
-html:not([data-still-explore="open"]) [role="button"]:has(svg[aria-label="Search"]),
-html:not([data-still-explore="open"]) button:has(svg[aria-label="Search"]) {
-  display: none !important;
-}
-/* Locked views retain Instagram's shell; no extension screen, backdrop, or message. */
-html[data-still-quiet] main,
-html[data-still-quiet] [role="main"],
-html[data-still-quiet] [data-still-quiet-content],
-html[data-still-quiet] article,
-html[data-still-quiet] video,
-html[data-still-quiet="stories"] [role="dialog"] {
+/* Home hides Stories and posts while the extension identifies the feed column. */
+html[data-volition-ig-blank="feed"] :is(main, [role="main"]) :is(article, [role="article"], [data-testid="mainFeed"], [role="feed"], [data-testid="stories-tray"], .stories-tray, #stories, [aria-label="Stories" i]):not(:is(nav, aside, [role="dialog"]) *) {
   visibility: hidden !important;
   pointer-events: none !important;
 }
-[data-still-over-limit],
-[data-still-loader-hidden] {
-  display: none !important;
-}
-[data-still-checking] {
+
+/* Hide the native indicator when the Volition card is visible and keep its layout box. */
+:is(main, [role="main"]):is(html[data-volition-ig-blank="feed"] *, :has([data-finite-ui="ig-home-slot"], [data-finite-ui="ig-grid-slot"]))
+  :is([role="progressbar"], [data-visualcompletion="loading-state"], [aria-label="Loading" i], [aria-label="Loading..." i], [aria-label="Loading…" i], [aria-label="Load more" i]):not(:is(article, [role="article"], nav, header, aside, [role="dialog"], [role="search"]) *):not(:has([data-finite-ui="ig-home-slot"], [data-finite-ui="ig-grid-slot"])) {
   visibility: hidden !important;
 }
-[data-still-carousel-blocked] {
+
+/* Saved galleries can place their pagination indicator inside the grid's article. */
+:is(main, [role="main"]):has([data-finite-ui="ig-grid-slot"].saved-posts)
+  :is(progress, [role="progressbar"], [data-visualcompletion="loading-state"], [aria-label="Loading" i], [aria-label="Loading..." i], [aria-label="Loading…" i], [aria-label="Load more" i]):not(:is(nav, header, aside, [role="dialog"], dialog[open], [role="search"], [role="gridcell"], a[href]) *):not(:has([data-finite-ui="ig-grid-slot"], a[href])) {
+  visibility: hidden !important;
+}
+
+[data-volition-ig-home-collapsed],
+[data-volition-ig-masked],
+[data-volition-ig-profile-tabs-locked] {
+  display: none !important;
+}
+
+/* Keep the outgoing native layout in place until Instagram commits the next route. */
+[data-volition-ig-switching] :is(article, [role="article"], video, [role="feed"], [data-testid="mainFeed"], [data-testid="stories-tray"], #stories, .stories-tray, [aria-label="Stories" i], a[href*="/p/"], a[href*="/reel/"], a[href*="/reels/"]:not([href$="/reels/"]), a[href*="/tv/"]):not(:is(nav, [role="navigation"], header, aside, footer, [role="dialog"], dialog[open]) *),
+html:is([data-volition-ig-switching-route], [data-volition-ig-native-viewer]) :is([data-finite-ui="ig-home-slot"], [data-finite-ui="ig-grid-slot"], [data-finite-ui="reels-pause-stage"], [data-finite-gate^="instagram:"]) {
   visibility: hidden !important;
   pointer-events: none !important;
 }
-[data-still-no-horizontal],
-[data-still-no-down] {
+
+:is([data-volition-ig-home-list], [data-volition-ig-grid-list]):is([style*="padding-bottom"], [style*="padding-block-end"]) {
+  padding-bottom: 0 !important;
+  padding-block-end: 0 !important;
+}
+
+:is([data-volition-ig-home-list], [data-volition-ig-grid-list="wrapper"]):is([style*="height:"], [style*="block-size:"]) {
+  height: auto !important;
+  min-height: 0 !important;
+  block-size: auto !important;
+  min-block-size: 0 !important;
+}
+
+/* Size the mounted profile rows without reserving unused explicit tracks. */
+[data-volition-ig-grid-list="layout"][style*="--volition-ig-grid-track-size"] {
+  grid-template-rows: none !important;
+  grid-auto-rows: var(--volition-ig-grid-track-size) !important;
+}
+
+/* Keep native leading offsets whenever the profile window contains an admitted tile. */
+:is(main, [role="main"]):has([data-finite-ui="ig-grid-slot"].empty-profile-window)
+  [data-volition-ig-grid-list]:is([style*="padding-top"], [style*="padding-block-start"]) {
+  padding-top: 0 !important;
+  padding-block-start: 0 !important;
+}
+
+/* Preserve the end of the current profile batch while Instagram recycles its layout. */
+html[style*="--volition-ig-profile-scroll-floor"] {
+  min-block-size: var(--volition-ig-profile-scroll-floor) !important;
+  overflow-anchor: none;
+}
+
+[data-volition-ig-grid-loader-shell] {
+  block-size: auto !important;
+  min-block-size: 1px !important;
+  margin-block: 0 !important;
+  padding-block: 0 !important;
+}
+
+[data-finite-ui="ig-home-slot"],
+[data-finite-ui="ig-grid-slot"] {
+  display: flow-root;
+  max-width: 100%;
+  width: 100%;
+  min-width: 0;
+  flex: 0 0 auto;
+  grid-column: 1 / -1;
+  margin-inline: auto;
+  overflow-anchor: none;
+}
+
+[data-finite-ui="ig-home-slot"].initial {
+  box-sizing: border-box;
+  padding-block: clamp(28px, 18vh, 120px);
+}
+
+[data-finite-ui="ig-home-slot"].main-fallback {
+  margin-left: var(--volition-home-nav-inset, 0px);
+  width: calc(100% - var(--volition-home-nav-inset, 0px));
+}
+
+/* Keep native grid controls available while Volition identifies the tiles. */
+html[data-volition-ig-blank="grid"] :is(main, [role="main"])
+  :is(a[href*="/p/"], a[href*="/reel/"], a[href*="/reels/"]:not([href$="/reels/"]), a[href*="/tv/"]):not(:is(nav, header, aside, [role="tablist"], [role="dialog"], [role="search"]) *) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* The dialog's Next control respects the currently revealed batch. */
+[data-volition-ig-post-dialog-next],
+[data-volition-ig-post-dialog-next] * {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Native profile galleries can remount behind a viewer before their batch is reconciled. */
+[data-volition-ig-profile-viewer-background] [data-volition-ig-profile-viewer-mask],
+[data-volition-ig-profile-viewer-background] [data-volition-ig-profile-viewer-mask] * {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Loader handling for the Reels gate. */
+html[data-volition-hold-feed="true"] main [role="progressbar"]:not(article *):not(header *),
+html[data-volition-hold-feed="true"] main [data-visualcompletion="loading-state"]:not(article *):not(header *),
+html[data-volition-hold-feed="true"] main div:has([role="progressbar"]):not(:has(article, section, header, ul, video, img, a[href], [role="tablist"], [data-finite-ui])),
+html[data-volition-hold-feed="true"] main div:has([data-visualcompletion="loading-state"]):not(:has(article, section, header, ul, video, img, a[href], [role="tablist"], [data-finite-ui])) {
   display: none !important;
+}
+
+/* 6. Inline 9:16 Portrait Volition Reel Card */
+[data-finite-ui="reels-pause-stage"] {
+  position: fixed;
+  z-index: 2147483000;
+  display: block;
+  border-radius: 14px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+[data-finite-ui="reels-pause-stage"][hidden] {
+  display: none !important;
+}
+
+/* Keep buffered Reels beyond the allowance blank before native scrolling can reach them. */
+[data-volition-ig-reel-withheld] {
+  opacity: 0 !important;
+}
+
+[data-volition-ig-reel-withheld],
+[data-volition-ig-reel-withheld] * {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* A Reel opened from Home has its own stage, separate from the feed behind it. */
+[data-volition-ig-home-reel-paused] :not(
+  [data-volition-ig-reel-scroll],
+  [data-finite-ui="reels-pause-stage"], [data-finite-ui="reels-pause-stage"] *,
+  :is([aria-label="Close" i], [aria-label="Navigate to previous Reel" i]),
+  :is([aria-label="Close" i], [aria-label="Navigate to previous Reel" i]) *,
+  :is(button, [role="button"]):has([aria-label="Close" i], [aria-label="Navigate to previous Reel" i])
+) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+[data-volition-ig-home-reel-paused] :is([data-volition-ig-reel-scroll], [aria-label="Close" i], [aria-label="Navigate to previous Reel" i],
+  :is(button, [role="button"]):has([aria-label="Close" i], [aria-label="Navigate to previous Reel" i])) {
+  visibility: visible !important;
+  pointer-events: auto !important;
+}
+
+[data-volition-ig-home-reel-paused] [data-finite-ui="reels-pause-stage"] {
+  visibility: visible !important;
+}
+
+/* Hide Reel content while keeping the scroll container available for upward navigation. */
+html:is([data-volition-ig-blank="reels"], [data-volition-ig-switching-route="reels"]) :is(main, [role="main"], [data-volition-ig-reel-viewer]) :not(
+  [data-volition-ig-reel-scroll],
+  :is(nav, [role="navigation"]):has(a:is([href="/"], [href="/explore/"], [href="/reels/"], [href^="/direct/"])),
+  :is(nav, [role="navigation"]):has(a:is([href="/"], [href="/explore/"], [href="/reels/"], [href^="/direct/"])) *
+) {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+html:is([data-volition-ig-blank="reels"], [data-volition-ig-switching-route="reels"]) [data-volition-ig-reel-scroll],
+html:is([data-volition-ig-blank="reels"], [data-volition-ig-switching-route="reels"]) :is(main, [role="main"], [data-volition-ig-reel-viewer])
+  :is(nav, [role="navigation"]):has(a:is([href="/"], [href="/explore/"], [href="/reels/"], [href^="/direct/"])) {
+  visibility: visible !important;
+  pointer-events: auto !important;
 }

@@ -1,24 +1,26 @@
+/* Infinite-scroll eliminator for YouTube by Volition (100% isolated-world DOM/CSS):
+ * - Zero MAIN-world injection, zero fetch/XHR/IntersectionObserver tampering.
+ * - Initial blank screen with "Show videos" on YouTube Home (/) and Watch Sidebar Recommendations (#related).
+ * - 12-item batches across Home, Watch Recommendations, Comments, Search, Subscriptions, and Channels.
+ */
 (() => {
   'use strict';
-  const LIMIT = 20;
-  const RECOMMENDATION_LIMIT = 5;
-  const COMMENT_LIMIT = 10;
+
+  const Gate = globalThis.FiniteFeedGate;
+  if (!Gate) return;
+
+  const STEP = 12;
+  const OVERFLOW_ATTR = 'data-still-yt-overflow';
   const CARD = 'ytd-compact-video-renderer,ytd-rich-item-renderer,ytd-video-renderer,ytd-grid-video-renderer,ytd-reel-item-renderer,ytd-channel-renderer,ytd-playlist-renderer,yt-lockup-view-model,ytd-backstage-post-thread-renderer,yt-shorts-lockup-view-model,ytm-shorts-lockup-view-model';
 
-  const Gate = FiniteFeedGate;
-  let access = StillYouTubePolicy.initialState();
-  let accessRequest = false;
-  let lastAccessCheck = 0;
   let routeKey = '';
   let surface = '';
   let scheduled = false;
   let disconnected = false;
   let scanning = false;
-  let lastStatus = '';
   let theatreApplied = false;
   let theatreAttempts = 0;
   let theatreAttemptAt = 0;
-  let budgets = new Map();
   let commentBatch = null;
   let commentSortSignature = null;
   let commentSortPending = null;
@@ -26,32 +28,9 @@
   let commentSortMenuOpenedAt = 0;
   let ignoreSortSelectionChange = false;
   const identified = new WeakMap();
+  const homeSlot = document.createElement('div');
+  homeSlot.dataset.finiteUi = 'yt-home-slot';
   let nextId = 0;
-
-  // Embedded in-page natural stop cards (10s -> 20s -> 40s).
-  const feedGate = Gate.createGate({
-    site: 'youtube',
-    surface: 'feed',
-    itemLabel: 'videos',
-    batchSize: LIMIT,
-    onUnlock: () => schedule(),
-  });
-  const relatedGate = Gate.createGate({
-    site: 'youtube',
-    surface: 'recommendations',
-    itemLabel: 'recommendations',
-    batchSize: RECOMMENDATION_LIMIT,
-    compact: true,
-    onUnlock: () => schedule(),
-  });
-  const commentGate = Gate.createGate({
-    site: 'youtube',
-    surface: 'comments',
-    itemLabel: 'comments',
-    batchSize: COMMENT_LIMIT,
-    compact: true,
-    onUnlock: () => schedule(),
-  });
 
   function classify() {
     const path = location.pathname;
@@ -62,6 +41,44 @@
     if (/^\/(?:@|channel\/|c\/|user\/)/.test(path)) return 'channel';
     if (/^\/feed\//.test(path)) return 'feed';
     return 'other';
+  }
+
+  function setHtmlFlag(attr, active) {
+    const html = document.documentElement;
+    if (!html) return;
+    if (active) html.setAttribute(attr, 'true');
+    else html.removeAttribute(attr);
+  }
+
+  // Zero-flash blank flags applied immediately at document_start before first paint!
+  const initSurface = classify();
+  if (initSurface === 'home') setHtmlFlag('data-still-yt-home-blank', true);
+  else if (initSurface === 'watch') setHtmlFlag('data-still-yt-related-blank', true);
+
+  function createSurfaceState(initialBlank) {
+    return {
+      admittedKeys: new Set(),
+      limit: initialBlank ? 0 : STEP,
+      initialBlank,
+      fetching: false,
+      fetchBaseline: 0,
+      timer: 0,
+    };
+  }
+
+  const states = {
+    home: createSurfaceState(true),
+    feed: createSurfaceState(false),
+    related: createSurfaceState(true),
+    comments: createSurfaceState(false),
+  };
+
+  function resetState(st) {
+    if (st.timer) { clearTimeout(st.timer); st.timer = 0; }
+    st.admittedKeys.clear();
+    st.limit = st.initialBlank ? 0 : STEP;
+    st.fetching = false;
+    st.fetchBaseline = 0;
   }
 
   function activeBrowse() {
@@ -77,16 +94,248 @@
     return all.find(node => !node.hidden) || all[0] || null;
   }
 
+  function outerCards(root, selector) {
+    if (!root) return [];
+    return [...root.querySelectorAll(selector)].filter(node => {
+      if (node.closest('[data-finite-ui], [data-still-yt-shorts-hidden]')) return false;
+      const parent = node.parentElement?.closest(selector);
+      return !parent || !root.contains(parent);
+    });
+  }
+
+  function contentId(node) {
+    if (node.matches('ytd-comment-thread-renderer')) {
+      let realId = '';
+      const explicit = node.getAttribute('comment-id') || node.dataset.commentId;
+      if (explicit) {
+        realId = `comment-${explicit}`;
+      } else {
+        for (const link of node.querySelectorAll('a[href]')) {
+          try {
+            const id = new URL(link.getAttribute('href'), location.origin).searchParams.get('lc');
+            if (id) { realId = `comment-${id}`; break; }
+          } catch {}
+        }
+      }
+      if (realId) {
+        identified.set(node, realId);
+        return realId;
+      }
+      if (!node.textContent.trim()) return '';
+      if (!identified.has(node)) identified.set(node, `comment-${++nextId}`);
+      return identified.get(node);
+    }
+
+    let realId = node.getAttribute('video-id') || node.dataset.videoId || '';
+    if (!realId) {
+      for (const link of node.querySelectorAll('a[href]')) {
+        try {
+          const url = new URL(link.getAttribute('href'), location.origin);
+          const id = url.searchParams.get('v') || url.pathname.match(/^\/(?:shorts|post)\/([^/?#]+)/)?.[1];
+          if (id) { realId = id; break; }
+        } catch {}
+      }
+    }
+    if (realId) {
+      identified.set(node, realId);
+      return realId;
+    }
+    if (!node.textContent.trim() && !node.querySelector('img,video')) return '';
+    if (!identified.has(node)) identified.set(node, `item-${++nextId}`);
+    return identified.get(node);
+  }
+
+  function syncContinuations(root, hide, isComments = false) {
+    if (!root) return;
+    for (const node of root.querySelectorAll('ytd-continuation-item-renderer')) {
+      if (isComments && node.closest('ytd-comment-thread-renderer')) continue;
+      node.toggleAttribute('data-still-yt-continuation', hide);
+    }
+  }
+
+  function unlockSurface(name, root, selector, gate, isComments = false) {
+    const st = states[name];
+    st.limit = st.admittedKeys.size + STEP;
+    gate.setLimit(st.limit);
+    if (name === 'home') setHtmlFlag('data-still-yt-home-blank', false);
+    if (name === 'related') setHtmlFlag('data-still-yt-related-blank', false);
+
+    const cards = root ? outerCards(root, selector) : [];
+    let unrevealedInDom = 0;
+    for (const card of cards) {
+      const id = contentId(card);
+      if (id && !st.admittedKeys.has(id)) unrevealedInDom += 1;
+    }
+
+    if (unrevealedInDom > 0) {
+      st.fetching = false;
+      if (st.timer) { clearTimeout(st.timer); st.timer = 0; }
+      schedule(true);
+      return;
+    }
+
+    st.fetching = true;
+    st.fetchBaseline = st.admittedKeys.size;
+    syncContinuations(root, false, isComments);
+    if (st.timer) clearTimeout(st.timer);
+    st.timer = setTimeout(() => {
+      st.timer = 0;
+      st.fetching = false;
+      gate.setLoading(false);
+      schedule(true);
+    }, 3800);
+  }
+
+  const homeGate = Gate.createGate({
+    site: 'youtube',
+    surface: 'feed',
+    itemLabel: 'videos',
+    batchSize: STEP,
+    initialLimit: 0,
+    initialActionLabel: 'Show videos',
+    continueLabel: 'View more',
+    waitForNewItems: true,
+    onUnlock: () => unlockSurface('home', activeBrowse(), CARD, homeGate, false),
+  });
+
+  const feedGate = Gate.createGate({
+    site: 'youtube',
+    surface: 'feed',
+    itemLabel: 'videos',
+    batchSize: STEP,
+    initialLimit: STEP,
+    continueLabel: 'View more',
+    waitForNewItems: true,
+    onUnlock: () => unlockSurface('feed', surface === 'search' ? activeSearch() : activeBrowse(), CARD, feedGate, false),
+  });
+
+  const relatedGate = Gate.createGate({
+    site: 'youtube',
+    surface: 'recommendations',
+    itemLabel: 'videos',
+    batchSize: STEP,
+    initialLimit: 0,
+    initialActionLabel: 'Show videos',
+    continueLabel: 'View more',
+    compact: true,
+    waitForNewItems: true,
+    onUnlock: () => unlockSurface(
+      'related',
+      document.querySelector('ytd-watch-flexy #related, #related'),
+      'ytd-compact-video-renderer,yt-lockup-view-model,ytd-video-renderer',
+      relatedGate,
+      false
+    ),
+  });
+
+  const commentGate = Gate.createGate({
+    site: 'youtube',
+    surface: 'comments',
+    itemLabel: 'comments',
+    batchSize: STEP,
+    initialLimit: STEP,
+    continueLabel: 'View more',
+    compact: true,
+    waitForNewItems: true,
+    onUnlock: () => unlockSurface('comments', document.querySelector('ytd-comments'), 'ytd-comment-thread-renderer', commentGate, true),
+  });
+
+  function mountHomeGate(root, count) {
+    // The rich grid can clip its rows and tiles. Keep the action below the grid in normal page flow.
+    if (root.lastElementChild !== homeSlot) root.append(homeSlot);
+    homeGate.mountInside(homeSlot, count, true);
+  }
+
+  function updateSurface(name, root, selector, gate, isComments = false) {
+    const st = states[name];
+    if (!root) {
+      gate.mount(null, 0, false);
+      return 0;
+    }
+
+    const cards = outerCards(root, selector);
+
+    // Initial blank screen (Home & Watch #related before clicking "Show videos")
+    if (st.limit === 0) {
+      for (const card of cards) card.setAttribute(OVERFLOW_ATTR, 'true');
+      syncContinuations(root, true, isComments);
+      if (name === 'home') setHtmlFlag('data-still-yt-home-blank', true);
+      if (name === 'related') setHtmlFlag('data-still-yt-related-blank', true);
+      gate.setLimit(0);
+      if (name === 'home') mountHomeGate(root, 0);
+      else gate.mountInside(root, 0, true);
+      return 0;
+    }
+
+    if (name === 'home') setHtmlFlag('data-still-yt-home-blank', false);
+    if (name === 'related') setHtmlFlag('data-still-yt-related-blank', false);
+
+    if (!cards.length) {
+      syncContinuations(root, false, isComments);
+      if (!st.fetching) gate.mount(null, 0, false);
+      return 0;
+    }
+
+    const visible = [];
+    let overflowCount = 0;
+    for (const card of cards) {
+      const id = contentId(card);
+      if (!id) continue;
+      if (st.admittedKeys.has(id) || st.admittedKeys.size < st.limit) {
+        st.admittedKeys.add(id);
+        card.removeAttribute(OVERFLOW_ATTR);
+        visible.push(card);
+      } else {
+        card.setAttribute(OVERFLOW_ATTR, 'true');
+        overflowCount += 1;
+      }
+    }
+
+    if (st.fetching && st.admittedKeys.size > st.fetchBaseline) {
+      st.fetching = false;
+      if (st.timer) { clearTimeout(st.timer); st.timer = 0; }
+    }
+
+    // Hide continuations when locked (not actively fetching more, or already hit the 12-item batch ceiling).
+    const hideCont = !st.fetching || st.admittedKeys.size >= st.limit || overflowCount > 0;
+    syncContinuations(root, hideCont, isComments);
+
+    if (!visible.length) {
+      gate.mount(null, 0, false);
+      return 0;
+    }
+
+    if (name === 'home') {
+      mountHomeGate(root, st.admittedKeys.size);
+    } else {
+      const lastCard = visible.at(-1);
+      const anchor = lastCard?.closest('ytd-rich-grid-row, grid-shelf-view-model, ytd-shelf-renderer, yt-horizontal-list-renderer') || lastCard;
+      gate.mount(anchor, st.admittedKeys.size, true);
+    }
+    return visible.length;
+  }
+
   function cleanup() {
-    for (const name of ['overflow', 'continuation', 'empty-row', 'short-overflow', 'shorts-hidden']) {
+    for (const name of ['overflow', 'continuation', 'empty-row', 'shorts-hidden', 'cutoff']) {
       for (const node of document.querySelectorAll(`[data-still-yt-${name}]`)) {
         node.removeAttribute(`data-still-yt-${name}`);
       }
     }
-    delete document.documentElement.dataset.stillYtLimit;
-    feedGate.reset(LIMIT);
-    relatedGate.reset(RECOMMENDATION_LIMIT);
-    commentGate.reset(COMMENT_LIMIT);
+    for (const st of Object.values(states)) resetState(st);
+    setHtmlFlag('data-still-yt-home-blank', false);
+    setHtmlFlag('data-still-yt-related-blank', false);
+    homeGate.reset(0);
+    homeSlot.remove();
+    feedGate.reset(STEP);
+    relatedGate.reset(0);
+    commentGate.reset(STEP);
+    Gate.clearHoldForNavigation();
+    commentBatch = null;
+    commentSortSignature = null;
+    commentSortPending = null;
+    commentSortPendingAt = 0;
+    commentSortMenuOpenedAt = 0;
+    ignoreSortSelectionChange = false;
   }
 
   function checkRoute() {
@@ -96,45 +345,20 @@
     cleanup();
     routeKey = key;
     surface = next;
+    if (surface === 'home') setHtmlFlag('data-still-yt-home-blank', true);
+    if (surface === 'watch') setHtmlFlag('data-still-yt-related-blank', true);
     theatreApplied = false;
     theatreAttempts = 0;
     theatreAttemptAt = 0;
-    budgets = new Map();
-    commentBatch = null;
-    commentSortSignature = null;
-    commentSortPending = null;
-    commentSortPendingAt = 0;
-    commentSortMenuOpenedAt = 0;
-    ignoreSortSelectionChange = false;
-    lastStatus = '';
   }
 
-  function recommendationsOpen() { return access.until > Date.now(); }
-
-  function applyRecommendationAccess() {
+  function applySurfaceFlags() {
     if (!document.documentElement) return;
     const current = classify();
     document.documentElement.dataset.stillYtSurface = current;
-    document.documentElement.dataset.stillYtRecommendations = recommendationsOpen() ? 'open' : 'closed';
     const browse = activeBrowse();
     for (const node of document.querySelectorAll('ytd-browse')) {
       node.toggleAttribute('data-still-yt-home', current === 'home' && node === browse);
-    }
-  }
-
-  async function syncAccess() {
-    if (accessRequest || disconnected) return;
-    accessRequest = true;
-    lastAccessCheck = Date.now();
-    try {
-      const result = await chrome.runtime.sendMessage({ type: 'GET_YOUTUBE_ACCESS' });
-      if (result?.access) access = StillYouTubePolicy.normalize(result.access);
-      applyRecommendationAccess();
-      schedule();
-    } catch (err) {
-      if (String(err?.message || '').includes('Extension context invalidated')) disconnected = true;
-    } finally {
-      accessRequest = false;
     }
   }
 
@@ -191,65 +415,6 @@
         card.dataset.stillYtShortsHidden = '';
       }
     }
-  }
-
-  function contentId(node, seen) {
-    if (node.matches('ytd-comment-thread-renderer')) {
-      let realId = '';
-      const explicit = node.getAttribute('comment-id') || node.dataset.commentId;
-      if (explicit) {
-        realId = `comment-${explicit}`;
-      } else {
-        for (const link of node.querySelectorAll('a[href]')) {
-          try {
-            const id = new URL(link.getAttribute('href'), location.origin).searchParams.get('lc');
-            if (id) { realId = `comment-${id}`; break; }
-          } catch {}
-        }
-      }
-      if (realId) {
-        const prev = identified.get(node);
-        if (prev && prev !== realId && seen?.has(prev)) {
-          seen.delete(prev);
-          seen.add(realId);
-        }
-        identified.set(node, realId);
-        return realId;
-      }
-      if (!node.textContent.trim()) return '';
-      if (!identified.has(node)) identified.set(node, `comment-${++nextId}`);
-      return identified.get(node);
-    }
-
-    let realId = node.getAttribute('video-id') || node.dataset.videoId || '';
-    if (!realId) {
-      for (const link of node.querySelectorAll('a[href]')) {
-        try {
-          const url = new URL(link.getAttribute('href'), location.origin);
-          const id = url.searchParams.get('v') || url.pathname.match(/^\/(?:shorts|post)\/([^/?#]+)/)?.[1];
-          if (id) { realId = id; break; }
-        } catch {}
-      }
-    }
-    if (realId) {
-      const prev = identified.get(node);
-      if (prev && prev !== realId && seen?.has(prev)) {
-        seen.delete(prev);
-        seen.add(realId);
-      }
-      identified.set(node, realId);
-      return realId;
-    }
-    if (!node.textContent.trim() && !node.querySelector('img,video')) return '';
-    if (!identified.has(node)) identified.set(node, `item-${++nextId}`);
-    return identified.get(node);
-  }
-
-  function outerCards(root, selector) {
-    return [...root.querySelectorAll(selector)].filter(node => {
-      const parent = node.parentElement?.closest(selector);
-      return !parent || !root.contains(parent);
-    });
   }
 
   function beginCommentSort() {
@@ -312,87 +477,18 @@
         nodes.every(node => !pending.nodes.has(node)) ||
         nodes.some(node => !pending.ids.has(contentId(node)));
       const timedOut = Date.now() - commentSortPendingAt > 8000;
-      if (!changed && !timedOut) return budgets.get('comments')?.size || 0;
-      budgets.delete('comments');
+      if (!changed && !timedOut) return states.comments.admittedKeys.size;
       commentSortPending = null;
       commentSortPendingAt = 0;
       ignoreSortSelectionChange = false;
-      commentGate.reset(COMMENT_LIMIT);
-      for (const node of root.querySelectorAll('[data-still-yt-overflow],[data-still-yt-continuation]')) {
-        node.removeAttribute('data-still-yt-overflow');
-        node.removeAttribute('data-still-yt-continuation');
-      }
+      resetState(states.comments);
+      commentGate.reset(STEP);
     }
 
-    const result = finite(root, 'comments', 'ytd-comment-thread-renderer', commentGate.limit, commentGate, true);
+    const count = updateSurface('comments', root, 'ytd-comment-thread-renderer', commentGate, true);
     const nodes = [...root.querySelectorAll('ytd-comment-thread-renderer')];
     commentBatch = { root, nodes: new Set(nodes), ids: new Set(nodes.map(n => contentId(n))), empty: !nodes.length };
-    return result;
-  }
-
-  function finite(root, name, selector, limit, gate = null, showGate = true) {
-    if (!root) {
-      gate?.mount(null, 0, false);
-      return 0;
-    }
-    let seen = budgets.get(name);
-    if (!seen) { seen = new Set(); budgets.set(name, seen); }
-    const admitted = [];
-    let overflowCount = 0;
-    for (const card of outerCards(root, selector)) {
-      if (card.closest('[data-still-yt-shorts-hidden]')) continue;
-      const id = contentId(card, seen);
-      if (!id) continue;
-      if (!seen.has(id) && seen.size >= limit) {
-        card.dataset.stillYtOverflow = '';
-        card.querySelectorAll('video').forEach(video => video.pause());
-        overflowCount++;
-      } else {
-        seen.add(id);
-        delete card.dataset.stillYtOverflow;
-        admitted.push(card);
-      }
-    }
-
-    const atLimit = seen.size >= limit;
-    for (const node of root.querySelectorAll('ytd-continuation-item-renderer')) {
-      if (name === 'comments' && node.closest('ytd-comment-thread-renderer')) continue;
-      node.toggleAttribute('data-still-yt-continuation', atLimit);
-    }
-    for (const row of root.querySelectorAll('ytd-rich-grid-row')) {
-      const cards = [...row.querySelectorAll('ytd-rich-item-renderer')];
-      row.toggleAttribute(
-        'data-still-yt-empty-row',
-        atLimit && cards.length > 0 && cards.every(card => card.hasAttribute('data-still-yt-overflow') || card.hasAttribute('data-still-yt-shorts-hidden'))
-      );
-    }
-
-    if (gate) {
-      const lastCard = admitted.at(-1) || null;
-      const anchor = lastCard?.closest('ytd-rich-grid-row') || lastCard;
-      gate.mount(anchor, seen.size, showGate && atLimit && admitted.length > 0 && (overflowCount > 0 || !!root.querySelector('ytd-continuation-item-renderer') || seen.size >= limit));
-    }
-
-    return seen.size;
-  }
-
-  async function publish(count, secondary = 0) {
-    if (document.visibilityState !== 'visible' || surface === 'other') return;
-    const status = {
-      surface,
-      count,
-      limit: surface === 'watch' ? relatedGate.limit : feedGate.limit,
-      secondary,
-      secondaryLimit: commentGate.limit,
-    };
-    const next = JSON.stringify(status);
-    if (next === lastStatus) return;
-    lastStatus = next;
-    try {
-      await chrome.runtime.sendMessage({ type: 'YOUTUBE_STATUS', status });
-    } catch (err) {
-      if (String(err?.message || '').includes('Extension context invalidated')) disconnected = true;
-    }
+    return count;
   }
 
   function defaultTheatre() {
@@ -408,6 +504,8 @@
     if (watch.hasAttribute('theater')) theatreApplied = true;
   }
 
+  function block(event) { event.preventDefault(); event.stopImmediatePropagation(); }
+
   const playerNavigation = '#movie_player .ytp-next-button,#movie_player .ytp-prev-button,#movie_player .ytp-ce-element,#movie_player .ytp-endscreen-content,#movie_player .ytp-videowall-still,#movie_player .ytp-autonav-endscreen-upnext-container,#movie_player .ytp-cards-button,#movie_player .ytp-cards-teaser,#movie_player .ytp-cards';
   document.addEventListener('click', event => {
     if (classify() === 'watch' && event.target.closest?.(playerNavigation)) block(event);
@@ -421,40 +519,45 @@
   }, true);
 
   function scan() {
-    if (scanning || disconnected || !document.documentElement) return;
+    if (scanning || disconnected || !document.body) return;
     scanning = true;
     try {
       checkRoute();
-      applyRecommendationAccess();
+      applySurfaceFlags();
       rewriteShortsLinks();
       if (surface === 'shorts') {
         const directUrl = normalVideoURL(location.href);
         if (directUrl) {
           location.replace(directUrl);
         } else {
-          // Handle bare /shorts/ root by redirecting active video or returning home.
           const activeShort = document.querySelector('ytd-reel-video-renderer[is-active], ytd-reel-video-renderer');
           const id = activeShort?.getAttribute('video-id') || activeShort?.dataset?.videoId;
           if (id) location.replace(`${location.origin}/watch?v=${encodeURIComponent(id)}`);
         }
+      } else if (surface === 'home') {
+        feedGate.mount(null, 0, false);
+        relatedGate.mount(null, 0, false);
+        commentGate.mount(null, 0, false);
+        const browse = activeBrowse();
+        if (browse) hideRecommendedShorts(browse);
+        updateSurface('home', browse, CARD, homeGate, false);
       } else if (surface === 'watch') {
+        homeGate.mount(null, 0, false);
         feedGate.mount(null, 0, false);
         defaultTheatre();
         const related = document.querySelector('ytd-watch-flexy #related, #related');
-        hideRecommendedShorts(related);
-        const count = finite(related, 'related', 'ytd-compact-video-renderer,yt-lockup-view-model,ytd-video-renderer', relatedGate.limit, relatedGate, recommendationsOpen());
+        if (related) hideRecommendedShorts(related);
+        updateSurface('related', related, 'ytd-compact-video-renderer,yt-lockup-view-model,ytd-video-renderer', relatedGate, false);
         const comments = document.querySelector('ytd-comments');
-        const secondary = finiteComments(comments);
-        void publish(count, secondary);
+        finiteComments(comments);
       } else if (surface !== 'other') {
+        homeGate.mount(null, 0, false);
         relatedGate.mount(null, 0, false);
         commentGate.mount(null, 0, false);
         const root = surface === 'search' ? activeSearch() : activeBrowse();
-        if (surface === 'home') hideRecommendedShorts(root);
-        const showFeedGate = surface !== 'home' || recommendationsOpen();
-        const count = finite(root, 'feed', CARD, feedGate.limit, feedGate, showFeedGate);
-        void publish(count);
+        updateSurface('feed', root, CARD, feedGate, false);
       } else {
+        homeGate.mount(null, 0, false);
         feedGate.mount(null, 0, false);
         relatedGate.mount(null, 0, false);
         commentGate.mount(null, 0, false);
@@ -464,45 +567,36 @@
     }
   }
 
-  function schedule() {
-    if (scheduled || disconnected) return;
+  function schedule(immediate = false) {
+    if (disconnected) return;
+    if (immediate) {
+      scheduled = false;
+      scan();
+      return;
+    }
+    if (scheduled) return;
     scheduled = true;
     setTimeout(() => { scheduled = false; scan(); }, 80);
   }
 
-  function block(event) { event.preventDefault(); event.stopImmediatePropagation(); }
-
-  document.addEventListener('yt-navigate-finish', schedule);
-  window.addEventListener('popstate', schedule);
-  document.addEventListener('visibilitychange', () => { lastStatus = ''; schedule(); });
+  document.addEventListener('yt-navigate-finish', () => schedule(true));
+  window.addEventListener('popstate', () => schedule(true));
+  document.addEventListener('visibilitychange', () => schedule(false));
   new MutationObserver(records => {
-    if (records.some(r => !r.target.closest?.('[data-finite-ui]'))) schedule();
-  }).observe(document, { childList: true, subtree: true });
-
-  chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (message.type !== 'YOUTUBE_NEW_BATCH' || sender.id !== chrome.runtime.id) return;
-    respond({ ok: true });
-    history.scrollRestoration = 'manual';
-    window.scrollTo(0, 0);
-    location.reload();
-  });
-
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.youtubeAccess) {
-      access = StillYouTubePolicy.normalize(changes.youtubeAccess.newValue);
-      applyRecommendationAccess();
-      schedule();
-    }
+    if (records.some(r => !(r.target instanceof Element && r.target.closest?.('[data-finite-ui]')))) schedule(false);
+  }).observe(document.documentElement || document, {
+    childList: true, subtree: true, attributeFilter: ['href', 'video-id', 'data-video-id', 'comment-id', 'data-comment-id'],
   });
 
   setInterval(() => {
     if (disconnected) return;
-    applyRecommendationAccess();
-    if (access.readyAt && Date.now() >= access.readyAt && Date.now() - lastAccessCheck > 900) void syncAccess();
-    schedule();
-  }, 500);
+    applySurfaceFlags();
+    if (location.pathname + location.search !== routeKey) schedule(true);
+  }, 400);
 
-  applyRecommendationAccess();
-  void syncAccess();
-  schedule();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => schedule(true), { once: true });
+  } else {
+    schedule(true);
+  }
 })();

@@ -1,0 +1,59 @@
+/* Volition 12-item infinite-scroll cuts, zero-flash Home blank start & 12-Reel pause stage for Facebook (100% pure CSS/DOM). */
+
+[data-finite-fb-overflow="true"],
+[data-finite-fb-grid-overflow="true"],
+[data-finite-fb-comment-overflow="true"],
+[data-finite-fb-cutoff="true"] ~ :not([data-finite-ui]),
+[data-finite-fb-list-locked="true"] ~ :not([data-finite-ui]) {
+  display: none !important;
+}
+
+/* Frame-0 Blank Start on Facebook Home (top banner, left nav sidebar, right sidebar, and login forms stay 100% visible & clickable!) */
+html[data-finite-fb-blank="true"] [role="main"] [role="feed"] > :not([data-finite-ui]):not(:has([data-finite-ui])),
+html[data-finite-fb-blank="true"] [role="main"] [data-finite-fb-feed-list="true"] > :not([data-finite-ui]):not(:has([data-finite-ui])),
+html[data-finite-fb-blank="true"] [role="main"] [data-pagelet*="FeedUnit"],
+html[data-finite-fb-blank="true"] [role="main"] [data-pagelet*="Stories"],
+html[data-finite-fb-blank="true"] [role="main"] [aria-label*="Stories" i],
+html[data-finite-fb-blank="true"] [role="main"] [aria-label*="Reels" i],
+html[data-finite-fb-blank="true"] [role="main"] [aria-posinset],
+html[data-finite-fb-blank="true"] [role="main"] [role="article"],
+html[data-finite-fb-blank="true"] [role="main"] [role="progressbar"],
+html[data-finite-fb-blank="true"] [role="main"] [data-visualcompletion="loading-state"],
+html[data-finite-fb-blank="true"] [role="main"] .fb-shimmer-slot {
+  display: none !important;
+}
+
+/* Collapse loading spinners AND their outer shimmer/skeleton slot boxes so View more sits right under the last post and IntersectionObserver never auto-loads on scroll */
+html[data-volition-hold-feed="true"] [role="feed"] [role="progressbar"],
+html[data-volition-hold-feed="true"] [role="feed"] div[data-visualcompletion="loading-state"],
+html[data-volition-hold-feed="true"] [role="main"] [role="progressbar"],
+html[data-volition-hold-feed="true"] [role="main"] div[data-visualcompletion="loading-state"],
+html[data-volition-hold-feed="true"] [data-testid="fb-feed-sentinel"],
+html[data-volition-hold-feed="true"] [role="feed"] div:has([data-visualcompletion="loading-state"]):not(:has([role="article"], [aria-posinset], a[href*="/posts/"], a[href*="permalink"], a[href*="story_fbid"], a[href*="/photo"], a[href*="/videos/"], video, [data-finite-ui])),
+html[data-volition-hold-feed="true"] [role="main"] div:has([data-visualcompletion="loading-state"]):not(:has([role="article"], [aria-posinset], a[href], video, img, [data-finite-ui])),
+html[data-volition-hold-feed="true"] [role="main"] div:has([role="progressbar"]):not(:has([role="article"], [aria-posinset], a[href], video, img, [data-finite-ui])) {
+  display: none !important;
+}
+
+/* 9:16 Portrait Reel Card for full-screen Facebook Reels (no fullscreen backdrop!) */
+[data-finite-ui="fb-reels-pause-stage"] {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(392px, 90vw);
+  height: min(690px, calc(100vh - 48px));
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #16181b 0%, #0e1012 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+}
+
+[data-finite-ui="fb-reels-pause-stage"][hidden] {
+  display: none !important;
+}

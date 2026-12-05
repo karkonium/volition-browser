@@ -2,6 +2,7 @@
   'use strict';
   const host = location.hostname.toLowerCase();
   const site =
+    host === 'facebook.com' || host.endsWith('.facebook.com') ? 'facebook' :
     host === 'youtube.com' || host.endsWith('.youtube.com') ? 'youtube' :
     host === 'linkedin.com' || host.endsWith('.linkedin.com') ? 'linkedin' :
     host === 'reddit.com' || host.endsWith('.reddit.com') ? 'reddit' :
@@ -9,19 +10,50 @@
 
   let last = performance.now();
   let activeAt = last;
+  let lastScrollAt = 0;
   let elapsed = 0;
   let sending = false;
   let ticking = false;
   let ticks = 0;
   let disconnected = false;
+  let usageEnabled = false;
+  let usageGeneration = 0;
   let day = new Date().toDateString();
   const dwell = new Map();
   const counted = new Set();
   const pending = new Map();
 
-  for (const type of ['pointerdown', 'pointermove', 'keydown', 'scroll', 'touchstart']) {
-    document.addEventListener(type, () => { activeAt = performance.now(); }, { capture: true, passive: true });
+  function setUsageEnabled(value) {
+    const enabled = value === true;
+    if (usageEnabled === enabled) return;
+    usageEnabled = enabled;
+    usageGeneration++;
+    last = activeAt = performance.now();
+    lastScrollAt = 0;
+    elapsed = 0;
+    ticks = 0;
+    counted.clear();
+    dwell.clear();
+    pending.clear();
   }
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.usageEnabled) setUsageEnabled(changes.usageEnabled.newValue);
+  });
+  chrome.storage.local.get('usageEnabled').then(state => {
+    if (usageGeneration === 0) setUsageEnabled(state.usageEnabled);
+  }).catch(() => {});
+
+  for (const type of ['pointerdown', 'pointermove', 'keydown', 'scroll', 'touchstart']) {
+    document.addEventListener(type, () => {
+      const now = performance.now();
+      activeAt = now;
+      if (type === 'scroll') lastScrollAt = now;
+    }, { capture: true, passive: true });
+  }
+
+  window.addEventListener('popstate', () => dwell.clear());
+  window.addEventListener('volition:locationchange', () => dwell.clear());
 
   function visible(element) {
     if (!element?.isConnected) return false;
@@ -52,7 +84,8 @@
   }
 
   async function flush(final = false) {
-    if (disconnected || sending || (!elapsed && !pending.size)) return;
+    if (!usageEnabled || disconnected || sending || (!elapsed && !pending.size)) return;
+    const generation = usageGeneration;
     sending = true;
     const ms = elapsed;
     const entries = [...pending.entries()];
@@ -62,13 +95,13 @@
     try {
       const result = await chrome.runtime.sendMessage({ type: 'RECORD_USAGE', site, ms, items, final });
       if (!result?.ok) throw new Error('Not recorded');
-      if (result.accepted === false) {
+      if (result.accepted === false && generation === usageGeneration) {
         for (const [key] of entries) counted.delete(key);
       }
     } catch (err) {
       if (String(err?.message || '').includes('Extension context invalidated')) {
         disconnected = true;
-      } else {
+      } else if (generation === usageGeneration) {
         // Restore pending telemetry on transient service-worker errors.
         elapsed = Math.min(10000, elapsed + ms);
         for (const [key, item] of entries) {
@@ -81,7 +114,8 @@
   }
 
   async function tick() {
-    if (disconnected || ticking) return;
+    if (!usageEnabled || disconnected || ticking || !crypto.subtle) return;
+    const generation = usageGeneration;
     ticking = true;
     try {
       const now = performance.now();
@@ -93,9 +127,16 @@
         dwell.clear();
       }
       const focused = document.visibilityState === 'visible' && document.hasFocus();
+      if (focused && now - lastScrollAt < 180) {
+        elapsed += delta;
+        if (++ticks % 5 === 0 || pending.size) void flush(false);
+        return;
+      }
       let candidates = [];
       if (site === 'instagram') {
         candidates = globalThis.FiniteScrollCandidates?.() || [];
+      } else if (site === 'facebook') {
+        candidates = globalThis.FiniteFacebookCandidates?.() || [];
       } else if (site === 'linkedin') {
         candidates = globalThis.FiniteLinkedInCandidates?.() || [];
       } else if (site === 'reddit') {
@@ -114,7 +155,7 @@
       const eligible = new Set();
       for (const item of candidates) {
         const key = `${item.kind}:${item.id}`;
-        const passiveView = ['posts', 'linkedinPosts', 'redditPosts'].includes(item.kind);
+        const passiveView = ['posts', 'facebookPosts', 'linkedinPosts', 'redditPosts'].includes(item.kind);
         if (!active || (!passiveView && !isVideoPlaying(item.element))) continue;
         eligible.add(key);
         if (counted.has(key)) continue;
@@ -124,6 +165,7 @@
         if (total < threshold) continue;
         counted.add(key);
         const id = await hash(key);
+        if (generation !== usageGeneration) return;
         pending.set(key, { kind: item.kind, id });
       }
       for (const key of dwell.keys()) {

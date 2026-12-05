@@ -1,16 +1,17 @@
-/* LinkedIn: show admitted posts & workspace cleanly; hide only overflow or user-hidden surfaces. */
+/* LinkedIn: zero-flash initial blank screen on Home + CSS sibling cutoff for 12-item batches. */
 [data-finite-linkedin-overflow],
 [data-finite-linkedin-loader-hidden],
-[data-finite-linkedin-spacer-hidden] {
+[data-finite-linkedin-spacer-hidden],
+[data-finite-linkedin-cutoff] ~ :not([data-finite-ui]) {
   display: none !important;
 }
 
-/* Optional manual Hide toggle from popup (defaults off so Home & Network are visible). */
-html[data-finite-linkedin-surface="home"][data-finite-linkedin-home="hidden"] [aria-label="Primary content"],
-html[data-finite-linkedin-surface="home"][data-finite-linkedin-home="hidden"] :is(main, [role="main"]):not(:has([aria-label="Primary content"])) {
+/* Frame-0 Blank Start on LinkedIn Home (/feed* and logged-in /): leaves top nav, sidebars, login form, and composer untouched! */
+html[data-finite-linkedin-blank="true"] :is([data-testid="mainFeed"], .scaffold-finite-scroll__content, .scaffold-finite-scroll) > :not([data-finite-ui]):not(:has([data-finite-ui])),
+html[data-finite-linkedin-blank="true"] :is(main, [role="main"], [aria-label="Primary content"]) :is(.occludable-update, .feed-shared-update-v2, [data-view-name="feed-full-update"], [data-urn^="urn:li:activity:"], [data-id^="urn:li:activity:"], [componentkey^="expanded"], .scaffold-finite-scroll__loader, .scaffold-finite-scroll__load-button, .artdeco-loader, [role="progressbar"]) {
   display: none !important;
 }
 
-html[data-finite-linkedin-surface="network"][data-finite-linkedin-network="hidden"] [data-finite-linkedin-card="network"] {
-  display: none !important;
+[data-finite-linkedin-cutoff] {
+  margin-bottom: 12px;
 }
