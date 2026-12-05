@@ -157,7 +157,11 @@ const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'volition-edge-'));
 
     console.log(`\n${checks} live Microsoft Edge verification checks passed!`);
   } finally {
-    await context.close();
-    fs.rmSync(profileDir, { recursive: true, force: true });
+    await context.close().catch(error => console.warn('Could not close the disposable Edge context:', error.message));
+    try {
+      fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch (error) {
+      console.warn('Could not remove the disposable Edge profile:', error.message);
+    }
   }
 })().catch(err => { console.error(err); process.exitCode = 1; });
