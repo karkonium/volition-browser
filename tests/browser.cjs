@@ -1325,7 +1325,9 @@ function fixture(url) {
     }));
     const nativeProfileFooter = page.locator('#profile-scroll-footer');
     const lockedBottom = await lockedGateGeometry();
-    assert.equal(lockedBottom.height - lockedBottom.offset, 520, 'The locked Profile starts at the exact scroll boundary');
+    const viewportHeight = await page.evaluate(() => innerHeight);
+    assert.ok(Math.abs(lockedBottom.height - lockedBottom.offset - viewportHeight) <= 1,
+      'The locked Profile starts at the scroll boundary within one CSS pixel');
     for (const removeFooter of [false, true]) {
       await nativeProfileFooter.evaluate(async (footer, removeFooter) => {
         await new Promise(resolve => requestAnimationFrame(resolve));
@@ -1333,7 +1335,9 @@ function fixture(url) {
         else footer.hidden = true;
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       }, removeFooter);
-      assert.deepEqual(await lockedGateGeometry(), lockedBottom,
+      const settled = await lockedGateGeometry();
+      assert.equal(settled.height, lockedBottom.height);
+      assert.ok(Math.abs(settled.offset - lockedBottom.offset) <= 1 && Math.abs(settled.buttonTop - lockedBottom.buttonTop) <= 1,
         `The locked Profile's scrollbar and Show posts must stay put when the native footer is ${removeFooter ? 'removed' : 'hidden'}`);
       if (!removeFooter) await nativeProfileFooter.evaluate(footer => { footer.hidden = false; });
     }

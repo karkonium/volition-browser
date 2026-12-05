@@ -38,24 +38,34 @@ function findEdgeExecutable() {
   return candidates.find(p => fs.existsSync(p));
 }
 
-function launchEdgeContext(profileDir, extensionDir, extra = {}) {
+function launchEdgeContext(profileDir, extensionDir, { additionalExtensions = [], args = [], ...options } = {}) {
   const executablePath = findEdgeExecutable();
   if (!executablePath) throw new Error('Microsoft Edge executable not found on this machine.');
+  const extensions = [...additionalExtensions, extensionDir].join(',');
   const baseArgs = [
     '--disable-features=DisableLoadExtensionCommandLineSwitch',
-    `--disable-extensions-except=${extensionDir}`,
-    `--load-extension=${extensionDir}`,
-    ...(extra.args || []),
+    `--disable-extensions-except=${extensions}`,
+    `--load-extension=${extensions}`,
+    ...args,
   ];
   return chromium.launchPersistentContext(profileDir, {
     headless: false,
-    ...extra,
+    ignoreDefaultArgs: ['--disable-extensions'],
+    ...options,
     executablePath,
     args: baseArgs,
   });
 }
 
 function launchExtensionContext(profileDir, extensionDir, extra = {}) {
+  const blockerDir = process.env.VOLITION_EDGE_COLD_TURKEY_DIR;
+  if (blockerDir) {
+    return launchEdgeContext(profileDir, extensionDir, {
+      ...extra,
+      headless: true,
+      additionalExtensions: [path.resolve(blockerDir)],
+    });
+  }
   const executablePath = findChromiumExecutable();
   const baseArgs = [
     `--disable-extensions-except=${extensionDir}`,
@@ -76,16 +86,17 @@ function launchExtensionContext(profileDir, extensionDir, extra = {}) {
 }
 
 async function getExtensionWorker(context, timeoutMs = 25000) {
-  const existing = context.serviceWorkers().find(w => w.url().startsWith('chrome-extension://'));
+  const isVolitionWorker = worker => /^chrome-extension:\/\/[^/]+\/background\.js$/.test(worker.url());
+  const existing = context.serviceWorkers().find(isVolitionWorker);
   if (existing) return existing;
   const deadline = Date.now() + timeoutMs;
   let sw = null;
-  const onSw = w => { if (w.url().startsWith('chrome-extension://')) sw = w; };
+  const onSw = w => { if (isVolitionWorker(w)) sw = w; };
   context.on('serviceworker', onSw);
   try {
     let nudged = false;
     while (!sw && Date.now() < deadline) {
-      const found = context.serviceWorkers().find(w => w.url().startsWith('chrome-extension://'));
+      const found = context.serviceWorkers().find(isVolitionWorker);
       if (found) return found;
       if (!nudged && Date.now() > deadline - timeoutMs + 3000) {
         nudged = true;

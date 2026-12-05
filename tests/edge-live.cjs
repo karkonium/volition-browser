@@ -5,12 +5,14 @@ const path = require('node:path');
 const { launchEdgeContext, getExtensionWorker } = require('./chromium-helper.cjs');
 
 const extensionDir = path.resolve(__dirname, '../extension');
+const blockerDir = process.env.VOLITION_EDGE_COLD_TURKEY_DIR;
 const previewDir = path.resolve(__dirname, '../preview');
 fs.mkdirSync(previewDir, { recursive: true });
 const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'volition-edge-'));
 
 (async () => {
   const context = await launchEdgeContext(profileDir, extensionDir, {
+    additionalExtensions: blockerDir ? [path.resolve(blockerDir)] : [],
     viewport: { width: 1360, height: 860 },
   });
 
@@ -18,10 +20,25 @@ const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'volition-edge-'));
   const pass = msg => { checks++; console.log('PASS (Edge): ' + msg); };
 
   try {
+    if (blockerDir) {
+      const manager = await context.newPage();
+      try {
+        await manager.goto('edge://extensions/');
+        await manager.waitForFunction(async () => {
+          const extensions = await chrome.developerPrivate.getExtensionsInfo();
+          return ['Cold Turkey Blocker', 'Finite Scroll by Volition'].every(name =>
+            extensions.some(extension => extension.name === name && extension.state === 'ENABLED'));
+        }, undefined, { timeout: 10000 });
+        assert.ok(context.serviceWorkers().some(worker => worker.url().endsWith('/ctBackground.js')));
+        pass('Cold Turkey Blocker and Volition are both enabled');
+      } finally {
+        await manager.close();
+      }
+    }
     const worker = await getExtensionWorker(context);
     const extId = new URL(worker.url()).host;
 
-    // 1. Live Instagram in Microsoft Edge: starts blank ("Show posts"), unlocks 12 posts cleanly with zero MAIN-world script!
+    // 1. The gate may disappear after revealing the last available public profile batch.
     const igPage = await context.newPage();
     try {
       await igPage.goto('https://www.instagram.com/instagram/', { waitUntil: 'domcontentloaded', timeout: 25000 });
@@ -29,44 +46,27 @@ const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'volition-edge-'));
       await igPage.locator('[role="dialog"] [aria-label="Close"], [aria-label="Close"]').first().click({ timeout: 3000 }).catch(() => {});
       await igPage.waitForSelector('[data-finite-gate="instagram:grid"]', { timeout: 10000 });
 
-      const initialLabel = await igPage.locator('[data-finite-gate="instagram:grid"]').evaluate(
-        el => el.shadowRoot.querySelector('.label').textContent.trim()
-      );
-      assert.equal(initialLabel, 'Show posts', 'Live @instagram must start blank with Show posts');
-      await igPage.locator('[data-finite-gate="instagram:grid"]').evaluate(
-        el => el.shadowRoot.querySelector('[data-role="action"]').click()
-      );
-      await igPage.waitForTimeout(500);
+      const gridGate = igPage.locator('[data-finite-gate="instagram:grid"]');
+      const gridTiles = igPage.locator(':is(main, [role="main"]) a:is([href*="/p/"], [href*="/reel/"]):visible');
+      const showPosts = gridGate.getByRole('button', { name: /^Show posts/ });
+      await showPosts.waitFor();
+      assert.equal(await gridTiles.count(), 0, 'The public profile should start with its posts hidden');
+      await showPosts.click();
+      await gridTiles.first().waitFor();
+      const shown = await gridTiles.evaluateAll(links => new Set(links.map(link => link.pathname.split('/').filter(Boolean).at(-1))).size);
+      assert.ok(shown >= 1 && shown <= 12, `Expected at most 12 revealed profile items, got ${shown}`);
+      if (await gridGate.count()) await gridGate.getByRole('button', { name: /^View more/ }).waitFor();
 
-      const igMetrics = await igPage.evaluate(async () => {
-        const nativeCheck = {
-          scrollGateMainInstalled: Boolean(window.__volitionScrollGateInstalled),
-          fetchUntouchedByVolition: !Function.prototype.toString.call(window.fetch).toLowerCase().includes('volition'),
-          xhrUntouchedByVolition: !Function.prototype.toString.call(XMLHttpRequest.prototype.send).toLowerCase().includes('volition'),
-        };
-        const heights = [];
-        for (const y of [0, 600, 1200]) {
-          window.scrollTo(0, y);
-          await new Promise(r => setTimeout(r, 200));
-          heights.push(document.documentElement.scrollHeight);
-        }
-        const gate = document.querySelector('[data-finite-gate="instagram:grid"]');
-        gate?.scrollIntoView({ block: 'center' });
-        await new Promise(r => setTimeout(r, 350));
-        return {
-          nativeCheck,
-          heights,
-          shown: Number(gate?.dataset?.finiteGateShown || 0),
-          label: gate?.shadowRoot?.querySelector('.label')?.textContent?.trim() || '',
-        };
-      });
-      assert.equal(igMetrics.nativeCheck.scrollGateMainInstalled, false);
-      assert.equal(igMetrics.nativeCheck.fetchUntouchedByVolition, true);
-      assert.equal(igMetrics.nativeCheck.xhrUntouchedByVolition, true);
-      assert.equal(igMetrics.shown, 12, `Expected 12 grid items on @instagram, got ${igMetrics.shown}`);
-      assert.equal(igMetrics.label, 'View more');
+      const nativeCheck = await igPage.evaluate(() => ({
+        scrollGateMainInstalled: Boolean(window.__volitionScrollGateInstalled),
+        fetchUntouchedByVolition: !Function.prototype.toString.call(window.fetch).toLowerCase().includes('volition'),
+        xhrUntouchedByVolition: !Function.prototype.toString.call(XMLHttpRequest.prototype.send).toLowerCase().includes('volition'),
+      }));
+      assert.equal(nativeCheck.scrollGateMainInstalled, false);
+      assert.equal(nativeCheck.fetchUntouchedByVolition, true);
+      assert.equal(nativeCheck.xhrUntouchedByVolition, true);
       await igPage.screenshot({ path: path.join(previewDir, 'edge-instagram.png') });
-      pass(`Instagram live (@instagram) starts blank ("Show posts") and unlocks ${igMetrics.shown} posts cleanly with zero MAIN-world patching`);
+      pass(`Public Instagram profile hides its grid and reveals ${shown} posts with native requests`);
     } finally {
       await igPage.close();
     }

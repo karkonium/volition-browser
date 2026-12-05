@@ -41,6 +41,16 @@ const video=document.querySelector('video');video.srcObject=canvas.captureStream
     const key = new URL(worker.url()).host;
     const popup = await context.newPage();
     await popup.setViewportSize({ width: 400, height: 600 });
+    async function focusUsagePage() {
+      await page.bringToFront();
+      if (process.env.VOLITION_EDGE_COLD_TURKEY_DIR) {
+        // Usage recording also checks the browser window's focus, separate from tab selection.
+        await worker.evaluate(async () => {
+          const [tab] = await chrome.tabs.query({ active: true });
+          if (tab) await chrome.windows.update(tab.windowId, { focused: true });
+        });
+      }
+    }
     const stats = () => worker.evaluate(async () => {
       const { finiteUsage } = await chrome.storage.local.get('finiteUsage');
       return finiteUsage?.days[FiniteUsage.dayKey(Date.now())] || FiniteUsage.bucket();
@@ -54,7 +64,7 @@ const video=document.querySelector('video');video.srcObject=canvas.captureStream
       throw new Error(`Timed out: ${label}: ${JSON.stringify(await stats())}`);
     }
 
-    await page.bringToFront();
+    await focusUsagePage();
     await page.waitForTimeout(5500);
     assert.equal((await stats()).youtubeMs, 0);
     await popup.goto(`chrome-extension://${key}/popup.html`);
@@ -62,13 +72,13 @@ const video=document.querySelector('video');video.srcObject=canvas.captureStream
     const usageToggle = popup.getByRole('checkbox', { name: 'Record usage stats' });
     assert.equal(await usageToggle.isChecked(), false);
     await usageToggle.check();
-    await page.bringToFront();
+    await focusUsagePage();
     await until(d => d.videos.length === 1 && d.youtubeMs >= 4000, 'visible playing video');
     console.log('PASS: usage stats stay off until enabled in the popup');
     console.log('PASS: visible YouTube playback counts a video and active time');
 
     await page.goto('https://www.instagram.com/');
-    await page.bringToFront();
+    await focusUsagePage();
     await page.waitForSelector('[data-finite-gate="instagram:feed"]');
     await page.locator('[data-finite-gate="instagram:feed"]').evaluate(el => el.shadowRoot.querySelector('[data-role="action"]').click());
     await until(d => d.posts.length === 1, 'first actual IG post');
@@ -77,14 +87,14 @@ const video=document.querySelector('video');video.srcObject=canvas.captureStream
     console.log('PASS: Instagram counts viewed posts smoothly without hidden/off-screen cards');
 
     await page.goto('https://www.facebook.com/');
-    await page.bringToFront();
+    await focusUsagePage();
     await page.waitForSelector('[data-finite-gate="facebook:feed"]');
     await page.locator('[data-finite-gate="facebook:feed"]').evaluate(el => el.shadowRoot.querySelector('[data-role="action"]').click());
     await until(d => (d.facebookPosts?.length || 0) >= 1 && (d.facebookMs || 0) >= 1000, 'visible Facebook post');
     console.log('PASS: Facebook counts viewed posts and active time');
 
     await page.goto('https://www.reddit.com/r/test/');
-    await page.bringToFront();
+    await focusUsagePage();
     await page.waitForSelector('[data-finite-gate="reddit:feed"]');
     await page.locator('[data-finite-gate="reddit:feed"]').evaluate(el => el.shadowRoot.querySelector('[data-role="action"]').click());
     await until(d => (d.redditPosts?.length || 0) >= 1 && (d.redditMs || 0) >= 1000, 'visible Reddit post');

@@ -19,3 +19,5 @@ The extension requests access to the five supported sites so it can apply the fe
 Run `npm run package` from the repository root. It creates `finite-scroll-extension.zip` with `manifest.json` at the archive root. The archive contains the extension files only.
 
 Run `npm test` for unit checks. The Chromium fixture suites are `test:browser`, `test:facebook`, `test:youtube`, `test:linkedin`, `test:reddit`, and `test:usage`. The `test:edge` smoke test uses public site pages in a disposable Edge profile and depends on their availability.
+
+If Cold Turkey closes disposable profiles on your machine, set `VOLITION_EDGE_COLD_TURKEY_DIR` to the installed **Edge** extension version directory containing its `manifest.json`. Both the fixture suites and `test:edge` then load Cold Turkey alongside Volition in Edge.
