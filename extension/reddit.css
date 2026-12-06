@@ -1,5 +1,14 @@
-/* Reddit: hide overflow feed posts, overflow top-level comments, and infinite-scroll loaders. */
+/* Reddit: zero-flash initial blank screen on feeds + CSS sibling cutoff for 12-item batches. */
 [data-finite-reddit-overflow],
-[data-finite-reddit-loader-hidden] {
+[data-finite-reddit-loader-hidden],
+[data-finite-reddit-cutoff] ~ :not([data-finite-ui]) {
+  display: none !important;
+}
+
+/* Frame-0 Blank Start on Reddit feeds (Home, Popular, Subreddits, old.reddit): leaves header, search, left nav, and right sidebar 100% independent! */
+html[data-finite-reddit-blank="true"] shreddit-feed > :not([data-finite-ui]):not(:has([data-finite-ui])),
+html[data-finite-reddit-blank="true"] shreddit-gallery-carousel,
+html[data-finite-reddit-blank="true"] community-highlight-carousel,
+html[data-finite-reddit-blank="true"] #siteTable > :not([data-finite-ui]):not(:has([data-finite-ui])) {
   display: none !important;
 }

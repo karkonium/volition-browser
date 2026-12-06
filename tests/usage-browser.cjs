@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launchExtensionContext } = require('./chromium-helper.cjs');
+const { launchExtensionContext, getExtensionWorker } = require('./chromium-helper.cjs');
 
 const extension = path.resolve(__dirname, '../extension');
 fs.mkdirSync(path.resolve(__dirname, '../preview'), { recursive: true });
@@ -20,22 +20,37 @@ const video=document.querySelector('video');video.srcObject=canvas.captureStream
 
   try {
     await context.route('https://www.youtube.com/**', r => r.fulfill({ contentType: 'text/html', body: `<html><body><ytd-watch-flexy><div id="movie_player">${video}</div></ytd-watch-flexy></body></html>` }));
-    await context.route('https://www.instagram.com/**', r => {
-      const reels = new URL(r.request().url()).pathname.includes('/reel/');
-      return r.fulfill({
-        contentType: 'text/html',
-        body: reels
-          ? `<html><body><div role="dialog"><article><a href="/alice/reel/REEL1/">Reel</a>${video}</article></div></body></html>`
-          : `<html><body style="margin:0">${Array.from({ length: 25 }, (_, i) => `<article style="height:600px"><a href="/p/POST${i}/">Post</a><img width="600" height="500" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='500'%3E%3Crect width='600' height='500' fill='%23dde5da'/%3E%3C/svg%3E"></article>`).join('')}</body></html>`,
-      });
-    });
+    await context.route('https://www.instagram.com/**', r => r.fulfill({
+      contentType: 'text/html',
+      body: `<html><body style="margin:0"><main>${Array.from({ length: 5 }, (_, i) => `<article style="height:600px"><a href="/p/POST${i}/">Post</a><img width="600" height="500" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='500'%3E%3Crect width='600' height='500' fill='%23dde5da'/%3E%3C/svg%3E"></article>`).join('')}</main></body></html>`,
+    }));
+    await context.route('https://www.facebook.com/**', r => r.fulfill({
+      contentType: 'text/html',
+      body: `<html><body style="margin:0"><div role="main"><div role="feed">${Array.from({ length: 5 }, (_, i) => `<div data-pagelet="FeedUnit_${i}" style="height:600px"><div role="article" aria-label="Post by Alice ${i}"><a href="/alice/posts/${i}/">FB Post ${i}</a></div></div>`).join('')}</div></div></body></html>`,
+    }));
     await context.route('https://www.reddit.com/**', r => r.fulfill({
       contentType: 'text/html',
-      body: `<html><body style="margin:0"><main><shreddit-feed>${Array.from({ length: 15 }, (_, i) => `<article style="display:block;height:600px"><shreddit-post id="t3_u${i}" permalink="/r/test/comments/u${i}/post_${i}/"><a href="/r/test/comments/u${i}/post_${i}/">Reddit Post ${i}</a></shreddit-post></article>`).join('')}</shreddit-feed></main></body></html>`,
+      body: `<html><body style="margin:0"><main><shreddit-feed>${Array.from({ length: 5 }, (_, i) => `<article style="display:block;height:600px"><shreddit-post id="t3_u${i}" permalink="/r/test/comments/u${i}/post_${i}/"><a href="/r/test/comments/u${i}/post_${i}/">Reddit Post ${i}</a></shreddit-post></article>`).join('')}</shreddit-feed></main></body></html>`,
     }));
 
-    const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    const page = await context.newPage();
+    await page.goto('https://www.youtube.com/watch?v=VIDEO1');
+    await page.bringToFront();
+
+    const worker = await getExtensionWorker(context);
     const key = new URL(worker.url()).host;
+    const popup = await context.newPage();
+    await popup.setViewportSize({ width: 400, height: 600 });
+    async function focusUsagePage() {
+      await page.bringToFront();
+      if (process.env.VOLITION_EDGE_COLD_TURKEY_DIR) {
+        // Usage recording also checks the browser window's focus, separate from tab selection.
+        await worker.evaluate(async () => {
+          const [tab] = await chrome.tabs.query({ active: true });
+          if (tab) await chrome.windows.update(tab.windowId, { focused: true });
+        });
+      }
+    }
     const stats = () => worker.evaluate(async () => {
       const { finiteUsage } = await chrome.storage.local.get('finiteUsage');
       return finiteUsage?.days[FiniteUsage.dayKey(Date.now())] || FiniteUsage.bucket();
@@ -49,34 +64,54 @@ const video=document.querySelector('video');video.srcObject=canvas.captureStream
       throw new Error(`Timed out: ${label}: ${JSON.stringify(await stats())}`);
     }
 
-    const page = await context.newPage();
-    await page.goto('https://www.youtube.com/watch?v=VIDEO1');
-    await page.bringToFront();
+    await focusUsagePage();
+    await page.waitForTimeout(5500);
+    assert.equal((await stats()).youtubeMs, 0);
+    await popup.goto(`chrome-extension://${key}/popup.html`);
+    await popup.getByRole('button', { name: 'How it counts' }).click();
+    const usageToggle = popup.getByRole('checkbox', { name: 'Record usage stats' });
+    assert.equal(await usageToggle.isChecked(), false);
+    await usageToggle.check();
+    await focusUsagePage();
     await until(d => d.videos.length === 1 && d.youtubeMs >= 4000, 'visible playing video');
+    console.log('PASS: usage stats stay off until enabled in the popup');
     console.log('PASS: visible YouTube playback counts a video and active time');
 
     await page.goto('https://www.instagram.com/');
-    await page.bringToFront();
+    await focusUsagePage();
+    await page.waitForSelector('[data-finite-gate="instagram:feed"]');
+    await page.locator('[data-finite-gate="instagram:feed"]').evaluate(el => el.shadowRoot.querySelector('[data-role="action"]').click());
     await until(d => d.posts.length === 1, 'first actual IG post');
     await page.evaluate(() => scrollTo(0, 600));
     await until(d => d.posts.length === 2, 'second visible IG post');
-    console.log('PASS: Instagram counts viewed posts, not off-screen cards');
+    console.log('PASS: Instagram counts viewed posts smoothly without hidden/off-screen cards');
+
+    await page.goto('https://www.facebook.com/');
+    await focusUsagePage();
+    await page.waitForSelector('[data-finite-gate="facebook:feed"]');
+    await page.locator('[data-finite-gate="facebook:feed"]').evaluate(el => el.shadowRoot.querySelector('[data-role="action"]').click());
+    await until(d => (d.facebookPosts?.length || 0) >= 1 && (d.facebookMs || 0) >= 1000, 'visible Facebook post');
+    console.log('PASS: Facebook counts viewed posts and active time');
 
     await page.goto('https://www.reddit.com/r/test/');
-    await page.bringToFront();
+    await focusUsagePage();
+    await page.waitForSelector('[data-finite-gate="reddit:feed"]');
+    await page.locator('[data-finite-gate="reddit:feed"]').evaluate(el => el.shadowRoot.querySelector('[data-role="action"]').click());
     await until(d => (d.redditPosts?.length || 0) >= 1 && (d.redditMs || 0) >= 1000, 'visible Reddit post');
     console.log('PASS: Reddit counts viewed posts and active time');
 
-    const popup = await context.newPage();
-    await popup.setViewportSize({ width: 408, height: 600 });
     await popup.goto(`chrome-extension://${key}/popup.html`);
     await popup.waitForFunction(() => document.querySelector('#instagram-posts').textContent === '2');
     assert.equal(await popup.locator('#youtube-videos').textContent(), '1');
+    assert.ok(Number(await popup.locator('#facebook-posts').textContent()) >= 1);
     assert.ok(Number(await popup.locator('#reddit-posts').textContent()) >= 1);
     assert.ok(await popup.evaluate(() => document.body.scrollHeight <= 600), 'Popup fits 600px');
     await popup.screenshot({ path: path.resolve(__dirname, '../preview/dashboard.png'), fullPage: true });
+    await popup.getByRole('button', { name: 'How it counts' }).click();
+    await usageToggle.uncheck();
+    assert.equal((await stats()).videos.length, 1, 'Turning off usage keeps prior dashboard totals');
     assert.deepEqual(errors, []);
-    console.log('PASS: 4-site 2x2 dashboard displays persisted totals for IG, YouTube, LinkedIn, and Reddit within 600px');
+    console.log('PASS: Volition 5-site dashboard displays persisted totals cleanly within 600px');
   } finally {
     await context.close();
     fs.rmSync(profile, { recursive: true, force: true });

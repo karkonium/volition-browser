@@ -1,22 +1,17 @@
 {
   "manifest_version": 3,
-  "name": "Finite Scroll",
-  "version": "1.14.0",
-  "description": "Natural stops and progressive waits for Instagram, YouTube, LinkedIn, and Reddit, with a private daily dashboard.",
-  "minimum_chrome_version": "120",
-  "permissions": [
-    "activeTab",
-    "storage",
-    "alarms",
-    "cookies",
-    "declarativeNetRequestWithHostAccess"
-  ],
-  "background": {
-    "service_worker": "background.js"
+  "name": "Finite Scroll by Volition",
+  "version": "4.2.3",
+  "description": "Stops infinite scrolling on Instagram, Facebook, YouTube, Reddit, and LinkedIn with seamless 12-item Volition cards.",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
   },
   "action": {
-    "default_title": "Finite Scroll",
     "default_popup": "popup.html",
+    "default_title": "Finite Scroll by Volition",
     "default_icon": {
       "16": "icons/16.png",
       "32": "icons/32.png",
@@ -24,88 +19,94 @@
       "128": "icons/128.png"
     }
   },
-  "icons": {
-    "16": "icons/16.png",
-    "32": "icons/32.png",
-    "48": "icons/48.png",
-    "128": "icons/128.png"
+  "permissions": [
+    "activeTab",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js"
   },
   "content_scripts": [
     {
       "matches": [
-        "https://www.instagram.com/*",
-        "https://instagram.com/*",
-        "https://m.instagram.com/*"
-      ],
-      "js": [
-        "login-content.js",
-        "core.js",
-        "gate-policy.js",
-        "feed-gate.js",
-        "content.js",
-        "usage.js"
+        "*://*.instagram.com/*"
       ],
       "css": [
         "content.css"
       ],
+      "js": [
+        "gate-policy.js",
+        "feed-gate.js",
+        "content.js",
+        "usage-core.js",
+        "usage.js"
+      ],
       "run_at": "document_start"
     },
     {
       "matches": [
-        "https://www.youtube.com/*",
-        "https://youtube.com/*",
-        "https://m.youtube.com/*"
+        "*://*.facebook.com/*"
+      ],
+      "css": [
+        "facebook.css"
       ],
       "js": [
-        "youtube-policy.js",
         "gate-policy.js",
         "feed-gate.js",
-        "youtube.js",
+        "facebook.js",
+        "usage-core.js",
         "usage.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://*.youtube.com/*"
       ],
       "css": [
         "youtube.css"
       ],
+      "js": [
+        "gate-policy.js",
+        "feed-gate.js",
+        "youtube.js",
+        "usage-core.js",
+        "usage.js"
+      ],
       "run_at": "document_start"
     },
     {
       "matches": [
-        "https://www.linkedin.com/*",
-        "https://linkedin.com/*",
-        "https://m.linkedin.com/*"
-      ],
-      "js": [
-        "linkedin-policy.js",
-        "gate-policy.js",
-        "feed-gate.js",
-        "linkedin.js",
-        "usage.js"
+        "*://*.linkedin.com/*"
       ],
       "css": [
         "linkedin.css"
       ],
+      "js": [
+        "gate-policy.js",
+        "feed-gate.js",
+        "linkedin.js",
+        "usage-core.js",
+        "usage.js"
+      ],
       "run_at": "document_start"
     },
     {
       "matches": [
-        "https://www.reddit.com/*",
-        "https://reddit.com/*",
-        "https://old.reddit.com/*",
-        "https://m.reddit.com/*"
+        "*://*.reddit.com/*",
+        "*://old.reddit.com/*"
+      ],
+      "css": [
+        "reddit.css"
       ],
       "js": [
         "gate-policy.js",
         "feed-gate.js",
         "reddit.js",
+        "usage-core.js",
         "usage.js"
-      ],
-      "css": [
-        "reddit.css"
       ],
       "run_at": "document_start"
     }
-  ],
-  "host_permissions": [
-    "https://*.instagram.com/*"
   ]
 }

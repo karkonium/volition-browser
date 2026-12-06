@@ -1,8 +1,8 @@
-/* Local daily aggregates. Legacy access/batch storage is deliberately separate. */
+/* Local daily aggregates. Storage is strictly aggregate counts and durations per day. */
 (function (root) {
   'use strict';
   const DAY = 86400000;
-  const SITES = ['instagram', 'youtube', 'linkedin', 'reddit'];
+  const SITES = ['instagram', 'facebook', 'youtube', 'linkedin', 'reddit'];
 
   function dayKey(now) {
     const d = new Date(now);
@@ -16,25 +16,31 @@
   function bucket() {
     return {
       instagramMs: 0,
+      facebookMs: 0,
       youtubeMs: 0,
       linkedinMs: 0,
       redditMs: 0,
       reels: [],
       posts: [],
+      facebookPosts: [],
       videos: [],
       linkedinPosts: [],
       redditPosts: [],
     };
   }
 
+  function kindsForSite(site) {
+    if (site === 'facebook') return ['facebookPosts'];
+    if (site === 'youtube') return ['videos'];
+    if (site === 'linkedin') return ['linkedinPosts'];
+    if (site === 'reddit') return ['redditPosts'];
+    return ['posts', 'reels'];
+  }
+
   function siteSummary(raw, site, now = Date.now()) {
     const entry = raw?.days?.[dayKey(now)] || bucket();
     const siteMs = Number(entry[`${site}Ms`]) || 0;
-    const kinds =
-      site === 'youtube' ? ['videos'] :
-      site === 'linkedin' ? ['linkedinPosts'] :
-      site === 'reddit' ? ['redditPosts'] :
-      ['posts', 'reels'];
+    const kinds = kindsForSite(site);
     const siteItems = kinds.reduce((sum, kind) => sum + (Array.isArray(entry[kind]) ? entry[kind].length : 0), 0);
     return { siteMs, siteItems };
   }
@@ -58,11 +64,7 @@
       entry[`${site}Ms`] = (Number(entry[`${site}Ms`]) || 0) + amount;
     }
     const entry = state.days[dayKey(now)] ||= bucket();
-    const kinds =
-      site === 'youtube' ? ['videos'] :
-      site === 'linkedin' ? ['linkedinPosts'] :
-      site === 'reddit' ? ['redditPosts'] :
-      ['posts', 'reels'];
+    const kinds = kindsForSite(site);
     for (const item of (Array.isArray(message.items) ? message.items : []).slice(0, 30)) {
       if (!item || !kinds.includes(item.kind) || !/^[a-f0-9]{16}$/.test(item.id)) continue;
       entry[item.kind] ||= [];
