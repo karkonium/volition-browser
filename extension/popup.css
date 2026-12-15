@@ -255,9 +255,3 @@ aside {
 #about p {
   margin: 2px 0 6px;
 }
-
-#about label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}

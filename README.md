@@ -4,7 +4,7 @@ Volition breaks supported feeds into batches on Instagram, Facebook, YouTube, Li
 
 Waits are tracked separately by site and surface. The first three requests are immediate. The delay then increases by five seconds every three requests and starts over at local midnight.
 
-The toolbar popup shows the next wait and, if enabled, daily usage stats. Open **How it counts** to turn usage recording on or off. See the [privacy policy](PRIVACY.md) for what the extension stores.
+Volition records active time on supported sites automatically. The toolbar popup shows daily usage stats and the next wait. See the [privacy policy](PRIVACY.md) for what the extension stores.
 
 ## Install or test locally
 

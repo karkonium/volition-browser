@@ -65,11 +65,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
           if (now - ts > 60000) recentlyActiveTabs.delete(id);
         }
       }
-      const { finiteUsage, usageEnabled } = await chrome.storage.local.get(['finiteUsage', 'usageEnabled']);
-      if (usageEnabled !== true) {
-        respond({ ok: true, accepted: false });
-        return;
-      }
+      const { finiteUsage } = await chrome.storage.local.get('finiteUsage');
       await chrome.storage.local.set({ finiteUsage: FiniteUsage.record(finiteUsage, message) });
       respond({ ok: true });
       return;

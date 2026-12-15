@@ -16,33 +16,10 @@
   let ticking = false;
   let ticks = 0;
   let disconnected = false;
-  let usageEnabled = false;
-  let usageGeneration = 0;
   let day = new Date().toDateString();
   const dwell = new Map();
   const counted = new Set();
   const pending = new Map();
-
-  function setUsageEnabled(value) {
-    const enabled = value === true;
-    if (usageEnabled === enabled) return;
-    usageEnabled = enabled;
-    usageGeneration++;
-    last = activeAt = performance.now();
-    lastScrollAt = 0;
-    elapsed = 0;
-    ticks = 0;
-    counted.clear();
-    dwell.clear();
-    pending.clear();
-  }
-
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.usageEnabled) setUsageEnabled(changes.usageEnabled.newValue);
-  });
-  chrome.storage.local.get('usageEnabled').then(state => {
-    if (usageGeneration === 0) setUsageEnabled(state.usageEnabled);
-  }).catch(() => {});
 
   for (const type of ['pointerdown', 'pointermove', 'keydown', 'scroll', 'touchstart']) {
     document.addEventListener(type, () => {
@@ -84,8 +61,7 @@
   }
 
   async function flush(final = false) {
-    if (!usageEnabled || disconnected || sending || (!elapsed && !pending.size)) return;
-    const generation = usageGeneration;
+    if (disconnected || sending || (!elapsed && !pending.size)) return;
     sending = true;
     const ms = elapsed;
     const entries = [...pending.entries()];
@@ -95,13 +71,13 @@
     try {
       const result = await chrome.runtime.sendMessage({ type: 'RECORD_USAGE', site, ms, items, final });
       if (!result?.ok) throw new Error('Not recorded');
-      if (result.accepted === false && generation === usageGeneration) {
+      if (result.accepted === false) {
         for (const [key] of entries) counted.delete(key);
       }
     } catch (err) {
       if (String(err?.message || '').includes('Extension context invalidated')) {
         disconnected = true;
-      } else if (generation === usageGeneration) {
+      } else {
         // Restore pending telemetry on transient service-worker errors.
         elapsed = Math.min(10000, elapsed + ms);
         for (const [key, item] of entries) {
@@ -114,8 +90,7 @@
   }
 
   async function tick() {
-    if (!usageEnabled || disconnected || ticking || !crypto.subtle) return;
-    const generation = usageGeneration;
+    if (disconnected || ticking || !crypto.subtle) return;
     ticking = true;
     try {
       const now = performance.now();
@@ -165,7 +140,6 @@
         if (total < threshold) continue;
         counted.add(key);
         const id = await hash(key);
-        if (generation !== usageGeneration) return;
         pending.set(key, { kind: item.kind, id });
       }
       for (const key of dwell.keys()) {

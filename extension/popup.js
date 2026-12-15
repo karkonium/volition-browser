@@ -3,7 +3,6 @@
 const SITES = ['instagram', 'facebook', 'youtube', 'linkedin', 'reddit'];
 let usage = FiniteUsage.initial(Date.now());
 let gateSummary = FiniteGatePolicy.initialState();
-const usageToggle = document.getElementById('usage-enabled');
 
 function selectTab(site) {
   if (!SITES.includes(site)) return;
@@ -85,19 +84,8 @@ document.getElementById('about-toggle').addEventListener('click', event => {
   event.target.setAttribute('aria-expanded', String(!about.hidden));
 });
 
-chrome.storage.local.get('usageEnabled').then(state => {
-  usageToggle.checked = state.usageEnabled === true;
-  usageToggle.disabled = false;
-}).catch(() => {});
-
-usageToggle.addEventListener('change', () => {
-  const enabled = usageToggle.checked;
-  chrome.storage.local.set({ usageEnabled: enabled }).catch(() => { usageToggle.checked = !enabled; });
-});
-
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
-  if (changes.usageEnabled) usageToggle.checked = changes.usageEnabled.newValue === true;
   if (changes.finiteUsage) {
     usage = changes.finiteUsage.newValue || FiniteUsage.initial(Date.now());
     renderUsage();

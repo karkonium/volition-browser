@@ -28,6 +28,10 @@ const video=document.querySelector('video');video.srcObject=canvas.captureStream
       contentType: 'text/html',
       body: `<html><body style="margin:0"><div role="main"><div role="feed">${Array.from({ length: 5 }, (_, i) => `<div data-pagelet="FeedUnit_${i}" style="height:600px"><div role="article" aria-label="Post by Alice ${i}"><a href="/alice/posts/${i}/">FB Post ${i}</a></div></div>`).join('')}</div></div></body></html>`,
     }));
+    await context.route('https://www.linkedin.com/**', r => r.fulfill({
+      contentType: 'text/html',
+      body: '<html><body><main><h1>LinkedIn</h1><p>Reading a page without posts.</p></main></body></html>',
+    }));
     await context.route('https://www.reddit.com/**', r => r.fulfill({
       contentType: 'text/html',
       body: `<html><body style="margin:0"><main><shreddit-feed>${Array.from({ length: 5 }, (_, i) => `<article style="display:block;height:600px"><shreddit-post id="t3_u${i}" permalink="/r/test/comments/u${i}/post_${i}/"><a href="/r/test/comments/u${i}/post_${i}/">Reddit Post ${i}</a></shreddit-post></article>`).join('')}</shreddit-feed></main></body></html>`,
@@ -65,26 +69,18 @@ const video=document.querySelector('video');video.srcObject=canvas.captureStream
     }
 
     await focusUsagePage();
-    await page.waitForTimeout(5500);
-    assert.equal((await stats()).youtubeMs, 0);
-    await popup.goto(`chrome-extension://${key}/popup.html`);
-    await popup.getByRole('button', { name: 'How it counts' }).click();
-    const usageToggle = popup.getByRole('checkbox', { name: 'Record usage stats' });
-    assert.equal(await usageToggle.isChecked(), false);
-    await usageToggle.check();
-    await focusUsagePage();
-    await until(d => d.videos.length === 1 && d.youtubeMs >= 4000, 'visible playing video');
-    console.log('PASS: usage stats stay off until enabled in the popup');
-    console.log('PASS: visible YouTube playback counts a video and active time');
+    await until(d => d.videos.length === 1 && d.youtubeMs >= 4000, 'usage on a fresh install');
+    console.log('PASS: a fresh install records YouTube playback and active time automatically');
 
+    await worker.evaluate(() => chrome.storage.local.set({ usageEnabled: false }));
     await page.goto('https://www.instagram.com/');
     await focusUsagePage();
     await page.waitForSelector('[data-finite-gate="instagram:feed"]');
     await page.locator('[data-finite-gate="instagram:feed"]').evaluate(el => el.shadowRoot.querySelector('[data-role="action"]').click());
-    await until(d => d.posts.length === 1, 'first actual IG post');
+    await until(d => d.posts.length === 1 && d.instagramMs >= 1000, 'first visible Instagram post and time');
     await page.evaluate(() => scrollTo(0, 600));
     await until(d => d.posts.length === 2, 'second visible IG post');
-    console.log('PASS: Instagram counts viewed posts smoothly without hidden/off-screen cards');
+    console.log('PASS: Instagram records active time and visible posts with an old disabled preference in storage');
 
     await page.goto('https://www.facebook.com/');
     await focusUsagePage();
@@ -92,6 +88,11 @@ const video=document.querySelector('video');video.srcObject=canvas.captureStream
     await page.locator('[data-finite-gate="facebook:feed"]').evaluate(el => el.shadowRoot.querySelector('[data-role="action"]').click());
     await until(d => (d.facebookPosts?.length || 0) >= 1 && (d.facebookMs || 0) >= 1000, 'visible Facebook post');
     console.log('PASS: Facebook counts viewed posts and active time');
+
+    await page.goto('https://www.linkedin.com/feed/');
+    await focusUsagePage();
+    await until(d => d.linkedinMs >= 1000 && d.linkedinPosts.length === 0, 'LinkedIn time on a page without posts');
+    console.log('PASS: LinkedIn counts active time on a page without posts');
 
     await page.goto('https://www.reddit.com/r/test/');
     await focusUsagePage();
@@ -105,11 +106,13 @@ const video=document.querySelector('video');video.srcObject=canvas.captureStream
     assert.equal(await popup.locator('#youtube-videos').textContent(), '1');
     assert.ok(Number(await popup.locator('#facebook-posts').textContent()) >= 1);
     assert.ok(Number(await popup.locator('#reddit-posts').textContent()) >= 1);
+    for (const site of ['instagram', 'facebook', 'youtube', 'linkedin', 'reddit']) {
+      assert.notEqual(await popup.locator(`#${site}-time`).textContent(), '0m', `${site} displays recorded time`);
+    }
     assert.ok(await popup.evaluate(() => document.body.scrollHeight <= 600), 'Popup fits 600px');
     await popup.screenshot({ path: path.resolve(__dirname, '../preview/dashboard.png'), fullPage: true });
     await popup.getByRole('button', { name: 'How it counts' }).click();
-    await usageToggle.uncheck();
-    assert.equal((await stats()).videos.length, 1, 'Turning off usage keeps prior dashboard totals');
+    assert.equal(await popup.getByRole('checkbox').count(), 0);
     assert.deepEqual(errors, []);
     console.log('PASS: Volition 5-site dashboard displays persisted totals cleanly within 600px');
   } finally {
