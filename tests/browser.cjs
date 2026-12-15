@@ -391,7 +391,7 @@ function fixture(url) {
       });
       observer.observe(loader);
     }, homeArticlesHtml(5, 19, '?source=recycled'));
-    await page.keyboard.press('End');
+    await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
     await page.locator('article[data-test-home="18"]').waitFor({ state: 'attached' });
     await waitForWindow(5, 11);
     await viewMore.waitFor();
@@ -1434,6 +1434,109 @@ function fixture(url) {
         }));
         assert.deepEqual(loader, { height: 3, wrapperHeight: 3, visibility: 'hidden' },
           'Explore keeps the native sentinel without leaving a gap beneath View more');
+
+        const exploreMarkup = fixture(new URL(page.url())).replaceAll('height:120px', 'height:300px');
+        await page.locator('main').evaluate((grid, markup) => {
+          function mountViewer(link, kind) {
+            const photo = kind === 'photo';
+            const dialog = document.createElement(photo ? 'div' : 'main');
+            dialog.id = 'explore-item-viewer';
+            dialog.style.cssText = 'position:fixed;inset:0;z-index:100;background:#222';
+            dialog.innerHTML = '<button aria-label="Close">Close</button>';
+            if (photo) {
+              dialog.setAttribute('role', 'dialog');
+              dialog.insertAdjacentHTML('beforeend', `<article><a href="${link.pathname}">Photo post</a></article>`);
+            } else if (kind === 'error') {
+              dialog.insertAdjacentHTML('beforeend', '<p>Something went wrong</p>');
+            } else {
+              dialog.insertAdjacentHTML('beforeend', `
+                <section data-testid="reel-item"><video style="display:block;width:300px;height:420px"></video></section>
+                <p>First Reel caption</p><button aria-label="Like">Like</button>
+                <button aria-label="Navigate to next Reel">Down</button>
+              `);
+              dialog.querySelector('[aria-label="Navigate to next Reel"]').onclick = () => {
+                history.replaceState({}, '', '/reels/EXP_NEXT/');
+              };
+            }
+            dialog.querySelector('[aria-label="Close"]').onclick = () => {
+              window.addEventListener('popstate', () => requestAnimationFrame(() => {
+                if (photo) {
+                  dialog.remove();
+                  return;
+                }
+                const remountedGrid = new DOMParser().parseFromString(markup, 'text/html').querySelector('main');
+                wireExploreTiles(remountedGrid);
+                dialog.replaceWith(remountedGrid);
+                window.scrollTo(0, 0);
+              }), { once: true });
+              history.back();
+            };
+            if (photo) document.body.append(dialog);
+            else link.closest('main').replaceWith(dialog);
+          }
+
+          function wireExploreTiles(main) {
+            for (const [index, kind] of [[0, 'photo'], [10, 'error'], [11, 'reel']]) {
+              const link = main.querySelector(`[data-grid-tile="${index}"]`);
+              link.onclick = event => {
+                event.preventDefault();
+                history.pushState({}, '', kind === 'photo' ? link.pathname : `/reels/EXP${index}/`);
+                requestAnimationFrame(() => mountViewer(link, kind));
+              };
+            }
+          }
+          for (const link of grid.querySelectorAll('[data-grid-tile]')) link.style.height = '300px';
+          wireExploreTiles(grid);
+        }, exploreMarkup);
+
+        const exploreViewer = page.locator('#explore-item-viewer');
+        const closeExploreViewer = exploreViewer.getByRole('button', { name: 'Close' });
+        await page.locator('[data-grid-tile="0"]').click();
+        await exploreViewer.getByText('Photo post').waitFor();
+        assert.equal(await homeReelStage.count(), 0);
+        await closeExploreViewer.click();
+        await exploreViewer.waitFor({ state: 'detached' });
+        assert.equal(await page.locator('[data-grid-tile]:visible').count(), 12);
+
+        const exploreReel = page.locator('[data-grid-tile="11"]');
+        await exploreReel.scrollIntoViewIfNeeded();
+        const exploreScroll = await page.evaluate(() => window.scrollY);
+        assert.ok(exploreScroll > 0);
+        await exploreReel.click();
+        await page.waitForURL('**/reels/EXP11/');
+        await exploreViewer.locator('video').waitFor();
+        assert.equal(await homeReelStage.count(), 0);
+        assert.equal(await exploreViewer.getByText('First Reel caption').isVisible(), true);
+        await exploreViewer.getByRole('button', { name: 'Navigate to next Reel' }).click();
+        await homeReelStage.getByRole('button', { name: /^View more/ }).waitFor();
+        assert.equal(new URL(page.url()).pathname, '/reels/EXP11/', 'Pause before native Next runs');
+        assert.equal(await homeReelStage.locator('[data-role="count-num"]').textContent(), '1');
+        assert.equal(await homeReelStage.locator('[data-role="count-unit"]').textContent(), 'reel');
+        assert.equal(await exploreViewer.locator('video').isVisible(), false);
+        assert.equal(await exploreViewer.getByText('First Reel caption').isVisible(), false);
+        assert.equal(await exploreViewer.getByRole('button', { name: 'Like' }).isVisible(), false);
+
+        await closeExploreViewer.click();
+        await page.waitForURL('**/explore/');
+        await gridMore.waitFor();
+        assert.equal(await homeReelStage.count(), 0);
+        assert.equal(await page.locator('[data-grid-tile]:visible').count(), 12);
+        assert.ok(Math.abs(await page.evaluate(() => window.scrollY) - exploreScroll) <= 1);
+        pass('Instagram Explore opens posts and the first Reel directly, pauses before Reel 2 and restores the revealed grid');
+
+        await page.locator('[data-grid-tile="10"]').click();
+        await page.waitForURL('**/reels/EXP10/');
+        const exploreError = exploreViewer.getByText('Something went wrong');
+        await exploreError.waitFor();
+        // Let the usual viewer-open timeout elapse while Instagram has no player to mount.
+        await assert.rejects(homeReelStage.waitFor({ state: 'visible', timeout: 4500 }), { name: 'TimeoutError' });
+        assert.equal(await exploreError.isVisible(), true);
+        await closeExploreViewer.click();
+        await page.waitForURL('**/explore/');
+        await gridMore.waitFor();
+        assert.equal(await page.locator('[data-grid-tile]:visible').count(), 12);
+        assert.ok(Math.abs(await page.evaluate(() => window.scrollY) - exploreScroll) <= 1);
+        pass('Instagram Explore leaves native Reel errors visible and keeps the unlocked grid on close');
       }
       if (gridPath === '/alice/') {
         await page.evaluate(() => {

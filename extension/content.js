@@ -8,9 +8,10 @@
   const HOME_BATCH_STEP = 12;
   const GRID_BATCH_STEP = 12;
   const REEL_STEP = 12;
+  const EXPLORE_ROUTE = 'grid:explore:';
   const REELS_NAV = 'nav, [role="navigation"]';
   const REEL_VIEWER_ATTR = 'data-volition-ig-reel-viewer';
-  const HOME_REEL_PAUSE_ATTR = 'data-volition-ig-home-reel-paused';
+  const OVERLAY_REEL_PAUSE_ATTR = 'data-volition-ig-overlay-reel-paused';
   const REEL_SCROLL_ATTR = 'data-volition-ig-reel-scroll';
   const REEL_WITHHELD = 'data-volition-ig-reel-withheld';
   const MAIN_SELECTOR = 'main, [role="main"]';
@@ -25,7 +26,7 @@
   const PROFILE_SCROLL_FLOOR = '--volition-ig-profile-scroll-floor';
   const PROFILE_TABS_LOCKED = 'data-volition-ig-profile-tabs-locked';
   const PROFILE_REEL_RETURN_KEY = 'volition:instagram:profile-reel-return';
-  const PROFILE_VIEWER_OPEN_TIMEOUT = 4000;
+  const GRID_VIEWER_OPEN_TIMEOUT = 4000;
   const PROFILE_VIEWER_BACKGROUND = 'data-volition-ig-profile-viewer-background';
   const PROFILE_VIEWER_MASK = 'data-volition-ig-profile-viewer-mask';
   const POST_DIALOG_HIDDEN_NEXT = 'data-volition-ig-post-dialog-next';
@@ -90,10 +91,11 @@
   let hiddenPostDialogNext = new Set();
   let profileViewerBackgrounds = new Set();
   let maskedProfileViewerTiles = new Set();
-  let profileViewerOpening = null;
+  let gridViewerOpening = null;
   let postOverlay = null;
   let nativeViewerVisit = null;
-  let restoreProfileGrid = false;
+  let restoreGridWindow = false;
+  let exploreReturnScroll = null;
 
   let staleGridLinks = new WeakMap();
   let lastGridLinkKeys = new WeakMap();
@@ -101,7 +103,7 @@
   let gridContentRoute = '';
   let staleClearTimer = 0;
 
-  // The dedicated Reels tab and Home's immersive viewer each get a Reel session.
+  // The dedicated Reels tab and immersive viewers use the same pause controls.
   const admittedReels = new Set();
   let reelIdentityByVideo = new WeakMap();
   let reelUrlCode = '';
@@ -230,19 +232,23 @@
     return el.isConnected && !el.closest('[hidden], [inert], [aria-hidden="true"]') && hasVisibleLayout(el);
   }
 
-  function profileViewerLaunch() {
-    const opening = profileViewerOpening;
-    if (!opening || opening.routeKey !== lastRouteKey || performance.now() - opening.startedAt >= PROFILE_VIEWER_OPEN_TIMEOUT) {
-      profileViewerOpening = null;
+  function gridViewerLaunch() {
+    const opening = gridViewerOpening;
+    if (!opening || opening.routeKey !== lastRouteKey ||
+        (!opening.exploreViewerEntered && performance.now() - opening.startedAt >= GRID_VIEWER_OPEN_TIMEOUT)) {
+      gridViewerOpening = null;
       return null;
     }
     const code = postShortcode(location.pathname);
     if (!code) return null;
     opening.code ||= code;
-    return opening.code === code ? opening : null;
+    if (opening.code !== code) return null;
+    // Explore still owns the visit if Instagram shows an error in place of the player.
+    if (opening.routeKey === EXPLORE_ROUTE) opening.exploreViewerEntered = true;
+    return opening;
   }
 
-  function findPostViewer(opening = profileViewerLaunch()) {
+  function findPostViewer(opening = gridViewerLaunch()) {
     const code = postShortcode(location.pathname);
     if (!code) return null;
     const reel = reelShortcode(location.pathname);
@@ -253,10 +259,15 @@
     const key = `post:${code}`;
     const admittedGridPost = surface === 'grid' && gridVisibleTiles.some(tile => tile.key === key);
     const profilePopup = surface === 'grid' && isProfileGridRoute() && (opening || admittedGridPost || isCurrentPostOverlay());
+    const explorePopup = lastRouteKey === EXPLORE_ROUTE && (opening || postOverlay);
     const dialogs = [...document.querySelectorAll(POST_DIALOG)].reverse().filter(isVisibleViewer);
     if (reel || profilePopup) {
       const closeButtons = [...document.querySelectorAll(REEL_CLOSE)].filter(isVisibleViewer);
-      const sourceMain = routeMain?.isConnected ? routeMain : findActiveMain();
+      // Explore can replace its grid with the immersive viewer, including the original main element.
+      let sourceMain = routeMain?.isConnected ? routeMain : findActiveMain();
+      if (explorePopup && !lastGridFront.some(({ link }) => link.isConnected && sourceMain?.contains(link))) {
+        sourceMain = null;
+      }
       // Some profile popups have a Close button and player but no dialog role or Reel navigation button.
       for (const close of closeButtons) {
         for (let viewer = close.parentElement; viewer && viewer !== document.body; viewer = viewer.parentElement) {
@@ -265,6 +276,12 @@
               ((profilePopup || viewer.querySelector(REEL_NEXT)) && viewer.querySelector(`${REEL_PLAYER}, video`))) {
             return { element: viewer, portal: true };
           }
+        }
+      }
+      if (explorePopup && reel) {
+        const main = findActiveMain();
+        if (main && main !== sourceMain && main.querySelector(REEL_NEXT) && main.querySelector(`${REEL_PLAYER}, video`)) {
+          return { element: main, portal: true };
         }
       }
       // Instagram can render the close control and the player in separate layers of a profile popup.
@@ -294,12 +311,13 @@
 
   function instagramRoute(main, viewer = findPostViewer()) {
     const route = routeFor(location.pathname, location.search);
-    if (isCurrentPostOverlay()) {
+    const opening = gridViewerLaunch();
+    if (isCurrentPostOverlay() || opening?.exploreViewerEntered) {
       return { key: lastRouteKey, surface, endless: gridIsEndless };
     }
     if (viewer && routeMain && (surface === 'feed' || surface === 'grid')) {
       const activeMain = main === undefined ? findActiveMain() : main;
-      if (viewer.portal || profileViewerLaunch() || activeMain === routeMain || !activeMain || viewer.element.contains(activeMain) ||
+      if (viewer.portal || opening || activeMain === routeMain || !activeMain || viewer.element.contains(activeMain) ||
           (profileTabsOwner(lastRouteKey) && viewer.element === postOverlay?.element)) {
         return { key: lastRouteKey, surface, endless: gridIsEndless };
       }
@@ -593,6 +611,7 @@
     site: 'instagram',
     surface: 'reels',
     itemLabel: 'reels',
+    singularItemLabel: 'reel',
     batchSize: REEL_STEP,
     initialLimit: 0,
     initialActionLabel: 'Show posts',
@@ -1038,13 +1057,13 @@
       // Keep the current gate and loader geometry through an empty native render.
       return;
     }
-    if (restoreProfileGrid && currentTiles.length) {
+    if (restoreGridWindow && currentTiles.length) {
       // A replacement gallery can reuse a pinned post while remounting the rest of the batch.
       const hasAdmittedTile = currentTiles.some(tile => gridAdmitted.has(tile.key));
       const replacedFromStart = currentTiles[0].key === gridAdmitted.values().next().value &&
         currentTiles.every(tile => !lastGridLinkKeys.has(tile.link));
-      if (!hasAdmittedTile || replacedFromStart) gridAdmitted.clear();
-      restoreProfileGrid = false;
+      if (!hasAdmittedTile || (profileGrid && replacedFromStart)) gridAdmitted.clear();
+      restoreGridWindow = false;
     }
     if (currentTiles.length) {
       lastGridLinkKeys = new WeakMap(currentTiles.map(({ link, key }) => [link, key]));
@@ -1173,20 +1192,20 @@
     return reelShortcode(location.pathname);
   }
 
-  function homeReelViewer() {
-    return postOverlay?.homeReels ? postOverlay.element : null;
+  function overlayReelViewer() {
+    return postOverlay?.reels ? postOverlay.content || postOverlay.element : null;
   }
 
   function activeReelViewer() {
     if (nativeViewerVisit || switchingMain) return null;
     if (surface === 'reels') return findActiveMain() || document.body;
-    return reelShortcode(location.pathname) ? homeReelViewer() : null;
+    return reelShortcode(location.pathname) ? overlayReelViewer() : null;
   }
 
   function reelInputApplies(target) {
     if (nativeViewerVisit || switchingMain) return false;
     if (surface === 'reels') return true;
-    const viewer = homeReelViewer();
+    const viewer = overlayReelViewer();
     if (!viewer || !reelShortcode(location.pathname)) return false;
     return target === document.body || (target instanceof Element && (reelsStage.contains(target) ||
       (viewer.contains(target) && !inNestedReelDialog(target, viewer))));
@@ -1339,9 +1358,9 @@
   function setReelPauseTargets(viewer, scroller) {
     if (fallbackReelViewer !== viewer) {
       fallbackReelViewer?.removeAttribute(REEL_VIEWER_ATTR);
-      fallbackReelViewer?.removeAttribute(HOME_REEL_PAUSE_ATTR);
+      fallbackReelViewer?.removeAttribute(OVERLAY_REEL_PAUSE_ATTR);
       fallbackReelViewer = viewer;
-      fallbackReelViewer?.setAttribute(viewer === homeReelViewer() ? HOME_REEL_PAUSE_ATTR : REEL_VIEWER_ATTR, '');
+      fallbackReelViewer?.setAttribute(viewer === overlayReelViewer() ? OVERLAY_REEL_PAUSE_ATTR : REEL_VIEWER_ATTR, '');
     }
     if (pausedReelScroller !== scroller) {
       pausedReelScroller?.removeAttribute(REEL_SCROLL_ATTR);
@@ -1361,15 +1380,15 @@
   function engageReelsPause(active, main) {
     reelsPaused = true;
     pausedReelId = active?.id || '';
-    const homeViewer = main === homeReelViewer();
-    const stageParent = homeViewer && main.closest('dialog:modal') || document.body;
+    const overlayViewer = main === overlayReelViewer();
+    const stageParent = overlayViewer && main.closest('dialog:modal') || document.body;
     if (reelsStage.parentElement !== stageParent) stageParent.append(reelsStage);
     positionReelCard(active);
     const scroller = active?.viewport?.scroller || null;
-    const fallback = homeViewer ? main : main === document.body ? scroller || active?.slide || null : null;
+    const fallback = overlayViewer ? main : main === document.body ? scroller || active?.slide || null : null;
     setReelPauseTargets(fallback, scroller);
-    if (!homeViewer) setBlankAttr('reels');
-    for (const v of (homeViewer ? main : document).querySelectorAll('video')) {
+    if (!overlayViewer) setBlankAttr('reels');
+    for (const v of (overlayViewer ? main : document).querySelectorAll('video')) {
       try { v.pause(); } catch {}
     }
     setCssHold(true);
@@ -1434,6 +1453,7 @@
     reelFrontier = null;
     withheldReelSlides = updateElementMarks(withheldReelSlides, new Set(), REEL_WITHHELD);
     releaseReelsPause();
+    setCssHold(false);
     reelsGate.reset(budget);
   }
 
@@ -1445,11 +1465,12 @@
     }
     homeLimit = 0;
     gridLimit = 0;
-    profileViewerOpening = null;
+    gridViewerOpening = null;
     postOverlay = null;
     maskProfileViewerBackground(null, null);
     restoreHomeFeed = false;
-    restoreProfileGrid = false;
+    restoreGridWindow = false;
+    exploreReturnScroll = null;
     homeCollapsed = updateElementMarks(homeCollapsed, new Set(), HOME_COLLAPSED);
     homeLists = updateElementMarks(homeLists, new Set(), HOME_LIST);
     homeAdmitted.clear();
@@ -1547,8 +1568,8 @@
 
   function resumeFeedWindow() {
     restoreHomeFeed = surface === 'feed';
-    restoreProfileGrid = surface === 'grid' && isProfileGridRoute();
-    if (restoreProfileGrid) {
+    restoreGridWindow = surface === 'grid' && (isProfileGridRoute() || lastRouteKey === EXPLORE_ROUTE);
+    if (restoreGridWindow) {
       clearTimeout(staleClearTimer);
       staleGridLinks = new WeakMap();
     }
@@ -1559,17 +1580,23 @@
     const reel = reelShortcode(location.pathname);
     if (reel) rememberProfileReelReturn();
     const main = findActiveMain();
-    const opening = profileViewerLaunch();
+    const opening = gridViewerLaunch();
     const viewer = findPostViewer(opening);
     if (opening && !viewer) {
-      // A profile tile can change the URL and remount the gallery before its dialog exists.
-      maskProfileViewerBackground(main, null, true);
+      // Native navigation can change the URL before the viewer is mounted.
+      if (profileTabsOwner(lastRouteKey)) maskProfileViewerBackground(main, null, true);
       return;
     }
     const route = instagramRoute(main, viewer);
     if (route.nativeViewer) {
       showNativeViewer(main);
       return;
+    }
+    if (gridViewerOpening?.exploreViewerEntered && !opening && route.key === EXPLORE_ROUTE) {
+      if (!main || !isVisibleViewer(main) || !collectGridTiles(main).length) return;
+      exploreReturnScroll = gridViewerOpening.scrollY;
+      gridViewerOpening = null;
+      resumeFeedWindow();
     }
     const marker = currentRouteMarker(main);
     if (nativeViewerVisit) {
@@ -1585,9 +1612,12 @@
       maskProfileViewerBackground(main, viewer || postOverlay);
     }
     if ((surface === 'feed' || surface === 'grid') && route.key === lastRouteKey && viewer) {
-      const wasHomeReels = postOverlay?.homeReels;
-      const homeReels = surface === 'feed' && Boolean(reel) &&
-        (wasHomeReels || Boolean(viewer.element.querySelector(REEL_NEXT)));
+      const wasOverlayReels = postOverlay?.reels;
+      const exploreScroll = postOverlay?.exploreScroll ?? opening?.scrollY;
+      const fromExplore = exploreScroll !== undefined;
+      const viewerContent = viewer.content || viewer.element;
+      const overlayReels = Boolean(reel && (surface === 'feed' || fromExplore) &&
+        (wasOverlayReels || viewerContent.querySelector(REEL_NEXT)));
       const code = postShortcode(location.pathname);
       postOverlay = {
         element: viewer.element,
@@ -1596,14 +1626,15 @@
         code,
         tileKey: opening?.tileKey || (postOverlay?.code === code ? postOverlay.tileKey : null),
         entryKey: window.navigation?.currentEntry?.key,
-        homeReels,
+        reels: overlayReels,
+        exploreScroll,
       };
-      profileViewerOpening = null;
+      gridViewerOpening = null;
       setSwitchingMain(null);
-      if (homeReels) {
-        if (!wasHomeReels) resetReelSession(REEL_STEP);
-        updateReels(viewer.element);
-      } else if (wasHomeReels) {
+      if (overlayReels) {
+        if (!wasOverlayReels) resetReelSession(fromExplore ? 1 : REEL_STEP);
+        updateReels(viewerContent);
+      } else if (wasOverlayReels) {
         resetReelSession();
       }
       updatePostDialogNavigation(viewer.element);
@@ -1613,7 +1644,8 @@
     if (postOverlay && route.key === lastRouteKey) {
       // Back can change the URL before the popup is removed and the background is active again.
       if (!main || !isVisibleViewer(main) || isVisibleViewer(postOverlay.element)) return;
-      if (postOverlay.homeReels) resetReelSession();
+      if (postOverlay.reels) resetReelSession();
+      exploreReturnScroll = postOverlay.exploreScroll ?? null;
       postOverlay = null;
       maskProfileViewerBackground(null, null);
       clearProfileReelReturn();
@@ -1677,7 +1709,7 @@
         gridLimit = progress?.limit ?? GRID_BATCH_STEP;
         for (const key of progress?.admitted ?? []) gridAdmitted.add(key);
         gridGate.setLimit(gridLimit);
-        restoreProfileGrid = !!progress;
+        restoreGridWindow = !!progress;
       }
     }
     routeMain = main;
@@ -1700,6 +1732,10 @@
       homeGate.mount(null, 0, false);
       reelsStage.hidden = true;
       updateGrid(main);
+      if (exploreReturnScroll !== null && gridVisibleTiles.length) {
+        window.scrollTo({ top: exploreReturnScroll, behavior: 'instant' });
+        exploreReturnScroll = null;
+      }
       return;
     }
 
@@ -1820,8 +1856,15 @@
       if (!event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey &&
           routeMain?.contains(navLink) && (!navLink.target || navLink.target === '_self')) {
         const tileKey = gridLinkKey(navLink);
-        if (tileKey && profileTabsOwner(lastRouteKey) && gridAdmitted.has(tileKey) && !postViewerContains(navLink)) {
-          profileViewerOpening = { routeKey: lastRouteKey, tileKey, code: '', startedAt: performance.now() };
+        const fromExplore = lastRouteKey === EXPLORE_ROUTE && gridVisibleTiles.some(tile => tile.link === navLink);
+        if (tileKey && (fromExplore || profileTabsOwner(lastRouteKey)) && gridAdmitted.has(tileKey) && !postViewerContains(navLink)) {
+          gridViewerOpening = {
+            routeKey: lastRouteKey,
+            tileKey,
+            code: fromExplore ? postShortcode(navLink.pathname) : '',
+            scrollY: fromExplore ? window.scrollY : undefined,
+            startedAt: performance.now(),
+          };
         }
         if (reelShortcode(navLink.pathname)) rememberProfileReelReturn();
       }
@@ -1860,10 +1903,11 @@
   }, { passive: true });
 
   globalThis.FiniteScrollCandidates = () => {
-    if (nativeViewerVisit || switchingMain) return [];
+    if (nativeViewerVisit || switchingMain || gridViewerOpening?.exploreViewerEntered) return [];
     if (postOverlay?.element.isConnected && reelShortcode(location.pathname)) {
-      if (postOverlay.homeReels) {
-        const active = !reelsPaused && detectActiveReel(postOverlay.element);
+      const reels = overlayReelViewer();
+      if (reels) {
+        const active = !reelsPaused && detectActiveReel(reels);
         return active?.video ? [{ kind: 'reels', element: active.video, id: active.id }] : [];
       }
       const video = [...postOverlay.element.querySelectorAll('video')].find(hasVisibleLayout);
@@ -1955,7 +1999,7 @@
   setInterval(() => {
     if (nativeViewerVisit || switchingMain || instagramRoute().key !== lastRouteKey) schedule(true);
     else if (surface === 'reels') updateReels();
-    else if (postOverlay) schedule(true);
+    else if (postOverlay || gridViewerOpening?.exploreViewerEntered) schedule(true);
   }, 350);
 
   if (document.readyState === 'loading') {

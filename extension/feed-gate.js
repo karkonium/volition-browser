@@ -302,6 +302,7 @@
       site,
       surface,
       itemLabel = 'posts',
+      singularItemLabel = itemLabel,
       batchSize = 12,
       initialLimit = batchSize,
       initialActionLabel = '',
@@ -430,7 +431,7 @@
       const showCount = shownCount > 0 && limit > 0;
       els.countWrap.style.display = showCount ? '' : 'none';
       els.countNum.textContent = String(shownCount);
-      els.countUnit.textContent = itemLabel;
+      els.countUnit.textContent = shownCount === 1 ? singularItemLabel : itemLabel;
       const spent = Policy.formatSpentParts(totalSiteMs);
       els.timeNum.textContent = spent.num;
       els.timeUnit.textContent = spent.unit;

@@ -143,8 +143,8 @@ html[data-volition-hold-feed="true"] main div:has([data-visualcompletion="loadin
   pointer-events: none !important;
 }
 
-/* A Reel opened from Home has its own stage, separate from the feed behind it. */
-[data-volition-ig-home-reel-paused] :not(
+/* Limit the pause to the viewer when a Reel opens over a feed. */
+[data-volition-ig-overlay-reel-paused] :not(
   [data-volition-ig-reel-scroll],
   [data-finite-ui="reels-pause-stage"], [data-finite-ui="reels-pause-stage"] *,
   :is([aria-label="Close" i], [aria-label="Navigate to previous Reel" i]),
@@ -155,13 +155,13 @@ html[data-volition-hold-feed="true"] main div:has([data-visualcompletion="loadin
   pointer-events: none !important;
 }
 
-[data-volition-ig-home-reel-paused] :is([data-volition-ig-reel-scroll], [aria-label="Close" i], [aria-label="Navigate to previous Reel" i],
+[data-volition-ig-overlay-reel-paused] :is([data-volition-ig-reel-scroll], [aria-label="Close" i], [aria-label="Navigate to previous Reel" i],
   :is(button, [role="button"]):has([aria-label="Close" i], [aria-label="Navigate to previous Reel" i])) {
   visibility: visible !important;
   pointer-events: auto !important;
 }
 
-[data-volition-ig-home-reel-paused] [data-finite-ui="reels-pause-stage"] {
+[data-volition-ig-overlay-reel-paused] [data-finite-ui="reels-pause-stage"] {
   visibility: visible !important;
 }
 
